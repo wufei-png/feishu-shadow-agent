@@ -149,7 +149,8 @@ git diff --check
 - `tests/test_console_api.py`：本地 Operator Console 的 token/Host 校验、dashboard/queue/detail/policy/settings/health API、静态资源 serving 和 `console` CLI 启动输出。
 - `tests/test_retention.py`：有效 watch 延迟、全链路字段级 scrub、最小审计保留、资源删除和 JSONL/text 日志原子脱敏。
 - `tests/test_coworker_native*.py` 和 `tests/test_codex_app_server.py`：Codex 直连的事件、发布、保留期、会话和 App Server 协议。
-- `tests/test_cli.py`：包含 Hermes Gateway 启动入口和对项目级 dry-run 的拒绝；Hermes 自身的适配器测试在 Hermes 仓库运行。
+- `tests/test_cli.py`：包含 Hermes Gateway 启动入口和对项目级 dry-run 的拒绝。
+- [Hermes 伙伴补丁测试脚本](patches/tests/run_hermes_gateway_partners.py)：从 Hermes 检出中导出固定的上游 `v0.23.2` 提交，在临时目录依次应用完整话题补丁和伙伴补丁，再运行伙伴适配器及 Gateway 测试。它不检查正在运行的 Hermes，也不覆盖其他补丁组合；运行命令见 [Hermes 群聊伙伴](operations/hermes-coworker.md#群聊伙伴)。
 
 这些测试验证代码契约，不证明当前机器的 `lark-cli` 授权、飞书权限或所选 Agent CLI 可用；真实环境要跑下面的端到端流程。
 

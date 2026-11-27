@@ -36,25 +36,6 @@ P10 是一个小文档修正计划。目标是清理旧计划文档中仍暗示 
 - 不顺手清理与 `waiting_approval` 无关的旧计划文本。
 - 不把 Product Policy Store、Operator Query、Operator Command 的新设计提前写进旧 P2/P3 计划。
 
-## Suggested Prompt
-
-```text
-在本项目中只做文档修正，不改代码。
-
-目标：修正旧计划文档里与当前状态模型冲突的表述。当前已确认语义是：
-- tasks.status 不再包含 waiting_approval
-- approval 是 blocker，不是 task lifecycle
-- pending approval 不改变 task.status
-- expired/rejected/approved approval 是历史状态
-- status/replay/operator 视图展示 approval blocker，而不是把 task 标成 waiting_approval
-
-请先用 rg 找出 docs/ 下仍提到 waiting_approval 或“mark task waiting_approval”的地方，重点检查 docs/plans/p2-ingestion-routing.md 和 docs/plans/p3-hermes-approval.md。
-只修正文档漂移，不顺手改架构、不新增代码、不改 specs 中已经正确的内容。
-修完运行：
-git diff --check
-并汇总改了哪些文件。
-```
-
 ## Files To Update
 
 - `docs/plans/p2-ingestion-routing.md`

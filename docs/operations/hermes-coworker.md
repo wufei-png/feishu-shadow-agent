@@ -90,11 +90,11 @@ agent:
 
 父会话使用 `gpt-6-luna`，原生子 Agent 默认继承该模型。测试群成员通过 @ 触发；引用机器人回复时也 @ 机器人。`group_allowed_chats` 授权该群，`group_rules` 控制群成员及 @ 触发，`admins` 留空以免绕过群规则。需要限制特定群成员时，可将该群的 `policy` 改为 `allowlist` 并列出成员 ID。私聊沿用 Hermes 的一对一会话，用 `/new` 切分。需要跨会话回忆时，先确定群聊和私聊在该 profile 内的可见范围。定期检查使用 Hermes 原生 `/loop`。
 
-Hermes v0.23.2 需要[飞书话题与去重补丁](../patches/hermes-0.23.2-feishu-topic-replies.patch)。后台结果缺少回复目标时，适配器使用话题内最近的有效消息作为锚点。同一次回复重试复用锚点和 UUID。Gateway 投递账本把结果不明的 Feishu 回复留待核对，并在日志中记录。核对飞书上的实际结果后再决定是否手工重发。
+在上游 Hermes v0.23.2 安装完整的[飞书话题与去重补丁](../patches/hermes-0.23.2-feishu-topic-replies.patch)后，后台结果缺少回复目标时，适配器使用话题内最近的有效消息作为锚点。同一次回复重试复用锚点和 UUID。Gateway 投递账本把结果不明的 Feishu 回复留待核对，并在日志中记录。核对飞书上的实际结果后再决定是否手工重发。
 
-飞书适配器保留原生合批。消息在入队提交或被 Gateway 消费前只在进程内去重，因而重启后能接收飞书对这些消息的重投。恢复仍依赖飞书重投尚未持久入队的事件。若进程在入队提交后、适配器去重文件写盘前退出，飞书单独重投未被原生入队键覆盖的成员时，仍可能重复执行。旧版本已经写入的去重记录按原保留期过期。
+安装完整补丁后，飞书适配器保留原生合批。消息在入队提交或被 Gateway 消费前只在进程内去重，因而重启后能接收飞书对这些消息的重投。恢复仍依赖飞书重投尚未持久入队的事件。若进程在入队提交后、适配器去重文件写盘前退出，飞书单独重投未被原生入队键覆盖的成员时，仍可能重复执行。旧版本已经写入的去重记录按原保留期过期。
 
-补丁基于未修改的上游 `v0.23.2` 标签。确认以下版本检查输出 `v0.23.2` 后再应用。升级到其他版本后，重新检查上游的回复与入队行为并运行对应的 Gateway 测试。
+完整补丁基于未修改的上游 `v0.23.2` 标签，提交为 `ae2a81ccc00e9b7c06301523e5bb09608397149c`。确认以下版本检查输出 `v0.23.2` 后再应用。升级到其他版本后，重新检查上游的回复与入队行为并运行对应的 Gateway 测试。
 
 ```bash
 git -C /path/to/hermes-agent describe --tags --exact-match HEAD
@@ -102,7 +102,9 @@ git -C /path/to/hermes-agent apply --check /path/to/feishu-shadow-agent/docs/pat
 git -C /path/to/hermes-agent apply /path/to/feishu-shadow-agent/docs/patches/hermes-0.23.2-feishu-topic-replies.patch
 ```
 
-运行中收到带引用的追加消息时，Hermes 的 steer/redirect 还需要保留引用对象；`/steer` 回退排队时也需保留引用字段。本项目参考上游 [PR #118296](https://github.com/NousResearch/hermes-agent/pull/118296) 提供[兼容补丁](../patches/hermes-0.23.2-busy-reply-context.patch)，包含适配当前版本的实现和回归用例。该补丁在已应用上述话题补丁的 `f5765e51` 上验证；升级后先确认上游是否已修复，避免重复应用。补丁中的 Hermes 代码遵循其 [MIT 许可证](../patches/hermes-agent-MIT.txt)。
+另一个验证过的基线 `f5765e51` 是上游 `v0.23.2` 之后的独立提交，修复了后台话题回复的锚点选择；它不包含完整话题补丁中的去重、重试及投递账本改动。`f5765e51` 不是 `v0.23.2` 标签，不能按上述干净基线命令直接套用完整补丁；需要先核对现有改动和补丁冲突。
+
+运行中收到带引用的追加消息时，Hermes 的 steer/redirect 还需要保留引用对象；`/steer` 回退排队时也需保留引用字段。本项目参考上游 [PR #118296](https://github.com/NousResearch/hermes-agent/pull/118296) 提供[兼容补丁](../patches/hermes-0.23.2-busy-reply-context.patch)，包含适配当前版本的实现和回归用例。该补丁在 `f5765e51` 锚点修复基线上验证；升级后先确认上游是否已修复，避免重复应用。补丁中的 Hermes 代码遵循其 [MIT 许可证](../patches/hermes-agent-MIT.txt)。
 
 Agent 初始化期间收到的追加消息可能作为下一轮排队，造成两次答复；该场景不在引用补丁的覆盖范围内，上游跟踪见 [issue #154296](https://github.com/NousResearch/hermes-agent/issues/154296)。
 
@@ -162,7 +164,7 @@ hermes_gateway_coworker:
 
 运行 `uv sync --locked --extra cards` 准备项目环境，并用 `uv run --locked python -m feishu_shadow_agent config validate --config /absolute/path/to/config.yaml` 校验配置。Hermes 应用需订阅 `im.message.receive_v1`，并具备接收其他机器人 @ 当前机器人的 `im:message.group_at_msg.include_bot:readonly` 权限；普通的仅用户群消息权限不包含该事件。参见[飞书接收消息事件及权限](https://open.larkenterprise.com/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/events/receive)。应用权限变更须按飞书流程发布生效。
 
-在已安装上述话题补丁的 Hermes v0.23.2 上应用[群聊伙伴补丁](../patches/hermes-0.23.2-feishu-group-partners.patch)。补丁也验证过可应用于 `f5765e51`。先检查，再执行：
+[群聊伙伴补丁](../patches/hermes-0.23.2-feishu-group-partners.patch)已在两种基线上验证：上游 `v0.23.2` 加完整话题补丁，以及 `f5765e51` 锚点修复基线。后者并不因此获得完整话题补丁的去重和投递保障。应用前先检查：
 
 ```bash
 git -C /path/to/hermes-agent apply --check /path/to/feishu-shadow-agent/docs/patches/hermes-0.23.2-feishu-group-partners.patch

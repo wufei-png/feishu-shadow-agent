@@ -80,7 +80,7 @@ If an agent output crosses these bounds, the code should reject it, downgrade to
 
 ## Module Ownership
 
-- `routing.py`: deterministic routing, owner takeover, duplicate route recovery, and the boundary that decides whether Hermes TaskRouter is needed.
+- `routing.py`: deterministic routing, owner takeover, duplicate route recovery, and the boundary that decides whether the selected Agent Backend's TaskRouter is needed.
 - `policy.py`: Product Policy resolution for resource and reply decisions. Keep chat policy fallback rules here instead of copying them into processing, UI, or store code.
 - `membership.py`: active bot-membership probes, fact expiry, failure attribution, and episode-level owner notification deduplication. Unknown and expired facts must not be treated as confirmed absence.
 - `processing.py`: task-level orchestration from route result to task session, postprocess, reply gate, approval, or send action. New feature branches should prefer extracting helpers over adding more nested branches here.
