@@ -42,53 +42,32 @@ hermes -p coworker gateway setup
 hermes -p coworker model
 ```
 
-通过 Hermes 配置工具在 `coworker` profile 中设置应用 ID、密钥、`FEISHU_DOMAIN=feishu`、`FEISHU_CONNECTION_MODE=websocket` 和 `FEISHU_ALLOWED_USERS=ou_owner`，保持 `FEISHU_ALLOW_ALL_USERS` 和 `GATEWAY_ALLOW_ALL_USERS` 关闭。若事件还包含同一 owner 的 `user_id`，将它也加入白名单，例如 `FEISHU_ALLOWED_USERS=ou_owner,u_owner`；Hermes Gateway 优先用 `user_id` 做授权。不要将凭据写入本仓库。将以下内容合并到该 profile 的 `config.yaml`，替换工作目录和测试群：
+通过 Hermes 配置工具在 `coworker` profile 中设置应用 ID、密钥、`FEISHU_DOMAIN=feishu`、`FEISHU_CONNECTION_MODE=websocket` 和 `FEISHU_ALLOWED_USERS=ou_owner`，保持 `FEISHU_ALLOW_ALL_USERS` 和 `GATEWAY_ALLOW_ALL_USERS` 关闭。若事件还包含同一 owner 的 `user_id`，将它也加入白名单，例如 `FEISHU_ALLOWED_USERS=ou_owner,u_owner`；Hermes Gateway 优先用 `user_id` 做授权。不要将凭据写入本仓库。
 
-```yaml
-model:
-  default: gpt-6-luna
-  provider: openai-codex
-terminal:
-  cwd: /path/to/workspace
-group_sessions_per_user: false
-thread_sessions_per_user: false
-platforms:
-  feishu:
-    enabled: true
-    extra:
-      default_group_policy: disabled
-      admins: []
-      group_allowed_chats: [oc_test_group]
-      group_rules:
-        oc_test_group:
-          policy: open
-          require_mention: true
-delegation:
-  gateway_mode: background
-display:
-  platforms:
-    feishu:
-      tool_progress: "off"
-      interim_assistant_messages: false
-memory:
-  memory_enabled: false
-  user_profile_enabled: false
-platform_toolsets:
-  feishu: [web, browser, vision, terminal, file, skills, clarify, delegation, cronjob, feishu_doc, feishu_drive]
-  cron: [web, browser, vision, terminal, file, skills, delegation, feishu_doc, feishu_drive]
-platform_hints:
-  feishu:
-    replace: 飞书答复支持 Markdown。需要随答复发送本地附件时，使用 MEDIA:/absolute/path/to/file。
-agent:
-  disabled_toolsets: [session_search, code_execution, computer_use, connections, image_gen, kanban, memory, todo, tts]
-  tool_use_enforcement: false
-  execution_guidance: false
-  task_completion_guidance: false
-  environment_probe: false
-  bot_mode_protocol: false
+### 同事配置与提示词
+
+[profile 配置示例](../examples/hermes/coworker.example.yaml)和 [SOUL 提示词示例](../examples/hermes/SOUL.example.md)记录现用同事的工作方式。配置示例以 `qoder/dfmodel` 和自定义 provider `example-gateway` 为例，父会话使用 `max` 思考强度，原生子 Agent 默认继承父会话模型。实际效果依赖模型接入、技能、飞书授权和下文所列补丁。
+
+Hermes 内置提示词和技能由所安装版本提供；本地源码改动通过仓库中的补丁维护。凭据、会话、日志、授权状态和定时任务在使用环境中自行配置与管理。
+
+逐项审阅配置示例，将所需设置合并到 `coworker` profile 的 `config.yaml`，保留已配置的飞书凭据和其他设置：
+
+1. 将 `model.base_url` 和 `providers.example-gateway.api` 替换为可用的同一模型端点，通过 Gateway 环境中的 `HERMES_MODEL_API_KEY` 提供凭据；或使用 `hermes -p coworker model` 配置已有模型，再调整相应字段。
+2. 替换工作目录、owner 显示名、允许操作的仓库根目录及明确列出的子目录，以及 `oc_example_group`。按实际授权调整群列表；`channel_overrides` 中的 `allow_silence` 只作用于指定群。
+3. 单独安装或提供示例中的外部技能，并替换 `skills.external_dirs` 中的路径。`docmate` 用于定位仓库，`lark-*` 用于飞书操作，两个写作技能用于润色；三个组织技能占位符分别代表开发排障、指标查询和容量评估，按本地可用能力替换或移除。技能不随本项目提供。
+4. 若保留 `skills.prompt_guidance.feishu: on_demand`，先安装下文的按需加载补丁。示例中的禁用技能列表反映现用索引，可按已安装技能调整。
+
+新 profile 可将身份提示复制到对应目录；已有 `SOUL.md` 时先比较并合并：
+
+```bash
+install -m 600 docs/examples/hermes/SOUL.example.md "$HOME/.hermes/profiles/coworker/SOUL.md"
 ```
 
-父会话使用 `gpt-6-luna`，原生子 Agent 默认继承该模型。测试群成员通过 @ 触发；引用机器人回复时也 @ 机器人。`group_allowed_chats` 授权该群，`group_rules` 控制群成员及 @ 触发，`admins` 留空以免绕过群规则。需要限制特定群成员时，可将该群的 `policy` 改为 `allowlist` 并列出成员 ID。私聊沿用 Hermes 的一对一会话，用 `/new` 切分。需要跨会话回忆时，先确定群聊和私聊在该 profile 内的可见范围。定期检查使用 Hermes 原生 `/loop`。
+自定义 `HERMES_HOME` 时，将目标目录中的 `$HOME/.hermes` 替换为对应路径。
+
+新会话读取 profile 的 `SOUL.md`。需要让已有会话在下次对话时重建提示词，可运行 `hermes -p coworker sessions refresh-prompts --session <SESSION_ID>`；省略 `--session` 会作用于该 profile 的所有已有会话。飞书专属行为放在 `platform_hints.feishu`，其他平台不加载该段提示。
+
+测试群成员通过 @ 触发；引用机器人回复时也 @ 机器人。`group_allowed_chats` 授权该群，`group_rules` 控制群成员及 @ 触发，`admins` 留空以免绕过群规则。需要限制特定群成员时，可将该群的 `policy` 改为 `allowlist` 并列出成员 ID。私聊沿用 Hermes 的一对一会话，用 `/new` 切分。需要跨会话回忆时，先确定群聊和私聊在该 profile 内的可见范围。定期检查使用 Hermes 原生 `/loop`。
 
 在上游 Hermes v0.23.2 安装完整的[飞书话题与去重补丁](../patches/hermes-0.23.2-feishu-topic-replies.patch)后，后台结果缺少回复目标时，适配器使用话题内最近的有效消息作为锚点。同一次回复重试复用锚点和 UUID。Gateway 投递账本把结果不明的 Feishu 回复留待核对，并在日志中记录。核对飞书上的实际结果后再决定是否手工重发。
 
@@ -123,13 +102,13 @@ skills:
     feishu: on_demand
 ```
 
-补丁基于 `f5765e51`，升级 Hermes 时需重新核对。运行中的网关不会自动加载修改过的 Python 代码；维护窗口重启共享网关后，新会话使用新代码，已有会话需按下文刷新提示词。其他 profile 和未配置的平台保留原有技能说明。
+补丁基于 `f5765e51`，升级 Hermes 时需重新核对。运行中的网关不会自动加载修改过的 Python 代码；维护窗口重启共享网关后，新会话使用新代码，已有会话需按上文刷新提示词。其他 profile 和未配置的平台保留原有技能说明。
 
 ## 飞书历史检索
 
 需要机器人根据转发内容补全工作上下文时，将 `lark-im` 与 `lark-shared` 的技能目录合并到 `coworker` profile 的 `skills.external_dirs`。在 profile 的 `platform_hints.feishu.append` 说明：按需检索并核实上下文；经飞书身份校验的 owner 私聊可使用 `--as user`，其他场景按授权选择查询身份；不能确定来源或遇到授权错误时如实说明。技能注册和提示词约束不等于权限硬隔离，终端完全访问模式下也不能阻止 Agent 自行访问主机可读的凭据。
 
-`lark-cli` 在 Hermes 环境中使用 Hermes 绑定的飞书应用，其用户授权与其他 CLI 应用独立。按 `lark-shared` 的身份和授权流程，为该应用授予消息搜索、消息只读、个人与群聊历史及会话只读所需 scope；需要可续期时检查 `offline_access` 与登录结果中的 refresh-token 状态。不得复制其他应用的 token，也不要把密钥或登录结果写入仓库。配置技能或提示词后，可运行 `hermes --profile coworker sessions refresh-prompts --json`，让既有会话在下次对话时重建提示；运行中 Gateway 的生效状态仍需检查。
+`lark-cli` 在 Hermes 环境中使用 Hermes 绑定的飞书应用，其用户授权与其他 CLI 应用独立。按 `lark-shared` 的身份和授权流程，为该应用授予消息搜索、消息只读、个人与群聊历史及会话只读所需 scope；需要可续期时检查 `offline_access` 与登录结果中的 refresh-token 状态。不得复制其他应用的 token，也不要把密钥或登录结果写入仓库。配置技能或提示词后，可按上文刷新既有会话的提示词，并检查运行中 Gateway 的生效状态。
 
 检查授权结果时，应核对实际生效的 scope，而不是只看发起登录时申请的范围。真实私聊测试中，部分文本转发在接收事件中表现为普通文本，读取到的转发副本也未包含来源会话字段；需要通过原文检索或向用户确认来源。旧会话中的既有话题和回答仍可能影响模型，即使检索提示已生效也应验证实际结果。
 
