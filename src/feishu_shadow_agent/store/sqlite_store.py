@@ -4007,11 +4007,8 @@ class SQLiteStore:
                     expected_target_binding=expected_target_binding,
                 )
             except Exception as exc:  # noqa: BLE001
-                # Approval handlers are isolated inside the transaction so the
-                # command is recorded even for an implementation-specific
-                # handler failure.
-                # State changes are rolled back, but the command itself is still
-                # recorded below so status/replay can explain failed approvals.
+                # Roll back handler changes while retaining the failed command
+                # record for status and replay.
                 conn.execute("ROLLBACK TO SAVEPOINT approval_command")
                 conn.execute("RELEASE SAVEPOINT approval_command")
                 result = {"error": str(exc)}

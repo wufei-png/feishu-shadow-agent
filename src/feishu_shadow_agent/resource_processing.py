@@ -587,7 +587,7 @@ def _sha256_if_exists(path: str | Path) -> str | None:
 
 
 def _publish_download(temporary_path: Path, final_path: Path) -> None:
-    """Durably publish a validated download without exposing partial contents."""
+    """Sync a validated download and publish it atomically."""
     with temporary_path.open("rb") as handle:
         os.fsync(handle.fileno())
     os.replace(temporary_path, final_path)

@@ -386,6 +386,6 @@ tail -n 100 logs/agent.jsonl
 
 资源下载失败时，优先看 `status` 和日志中的 `bot_not_joined`、`bot_invisible`、`resource_download_failed`。仅 bot 身份、受支持 endpoint 的结构化 `error_code=10002` 会将 runtime membership 写为 `absent`；`234002`、`234040`、scope、资源不匹配和文本错误仍是普通下载失败。Operator status 的 membership fact 会显示 `error_code` 和 `error_endpoint`，再据此确认 bot 是否在群里以及该群的 `bot_joined` / `resource_download` 配置。
 
-资源被本地磁盘安全策略挡住时，会看到 `too_large` 或 `quota_exceeded`。这两类状态表示文件已被删除、`resources.path` 已置空，并且 task session agent 默认不会被调用；先调整 `storage.max_resource_bytes` / `storage.max_resource_dir_bytes` 或清理 `storage.resource_dir`，再人工决定是否重放相关消息。
+资源被本地磁盘安全策略挡住时，会看到 `too_large` 或 `quota_exceeded`。两种状态均会清空 `resources.path`；受阻资源进入 Task Session 输入时会阻塞 agent。目录配额也可能在下载前拦截资源；下载后发现超限时会尝试删除临时文件。若 `raw_json.delete_error` 或 `resource_download_blocked_by_quota` 日志显示删除失败，请检查资源目录中残留的 `.part-*` 文件。调整 `storage.max_resource_bytes` / `storage.max_resource_dir_bytes` 或清理 `storage.resource_dir` 后，再人工决定是否重放相关消息。
 
-dispatch 恢复只提供本地 CLI，不提供 owner bot DM 命令；不确定真实发送是否发生时，系统不会自动重发。
+dispatch 恢复可通过本地 CLI 或 Console 的 Dispatch 页面操作；不确定真实发送是否发生时，系统不会自动重发。owner bot DM 不提供 dispatch 恢复命令。

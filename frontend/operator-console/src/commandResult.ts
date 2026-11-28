@@ -1,12 +1,6 @@
 import type { CommandResult } from "./types";
 
-/**
- * Builds the command result shown when a command never reached the daemon.
- *
- * Without this a failed command leaves the result panel empty, which reads as
- * "nothing happened" rather than "this failed". Every mutation that surfaces a
- * CommandResultPanel has to be able to say it failed.
- */
+/** Build a display result for a failed request; the server may have received it. */
 export function failedCommandResult(command: string, error: unknown, fallbackMessage: string): CommandResult {
   return {
     status: "failed",

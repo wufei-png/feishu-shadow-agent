@@ -68,7 +68,7 @@ python -m feishu_shadow_agent console --config config.yaml --host 127.0.0.1 --po
 | `health.timeout_seconds` | int `> 0` | `10` | 健康探测默认超时。 |
 | `storage.sqlite_path` | string | `data/agent.sqlite3` | SQLite 路径；相对路径基于配置文件目录解析。 |
 | `storage.resource_dir` | string | `data/resources` | 下载资源目录；必须是安全相对路径，绝对路径和 `..` 会被拒绝。 |
-| `storage.max_resource_bytes` | int `>= 1` | `52428800` | 单个下载资源的最大字节数；超限资源会被删除并标记为 `too_large`。 |
+| `storage.max_resource_bytes` | int `>= 1` | `52428800` | 单个下载资源的最大字节数；超限时标记为 `too_large` 并尝试删除临时文件。 |
 | `storage.max_resource_dir_bytes` | int `>= 1` | `2147483648` | `resource_dir` 下下载资源的总字节预算；超限会停止后续下载并标记为 `quota_exceeded`。 |
 | `logging.jsonl_path` | string | `logs/agent.jsonl` | JSONL 日志路径；相对路径基于配置文件目录解析。 |
 | `logging.level` | `debug`/`info`/`warning`/`error` | `info` | 写入日志 sink 的最低级别。 |
@@ -139,7 +139,7 @@ python -m feishu_shadow_agent console --config config.yaml --host 127.0.0.1 --po
 
 每个 SQLite 连接都会启用 `PRAGMA foreign_keys = ON` 和 `PRAGMA busy_timeout = 5000`，避免 daemon、status、replay 或本地审批命令短暂并发时立即报 `database is locked`。
 
-P8 暂不启用 `PRAGMA journal_mode=WAL`。当前部署形态以本地单文件 SQLite、手工复制/回放和简单清理为主；WAL 会额外生成 `-wal`/`-shm` 文件，容易让 operator 复制数据库或清理 `data/` 时漏文件。现阶段先用 busy timeout 改善短暂写锁等待，后续如果需要更高并发再单独评估 WAL。
+项目不设置 `PRAGMA journal_mode=WAL`，沿用数据库当前的 journal mode。WAL 会额外生成 `-wal`/`-shm` 文件，复制或清理数据库时需要一并考虑。连接使用 busy timeout 等待短暂写锁。
 
 `storage`、`logging` 和 `storage.resource_dir` 可能位于不同挂载点。`doctor` 与运行时 health 共用同一套只读测量（`runtime_storage_capacity`），检查这些路径所在文件系统的剩余空间：低于 `max(1 GiB, 总量 10%)` 记为 warning，低于 `max(256 MiB, 总量 2%)`（上限 `1 GiB`）记为 critical。critical 会阻断 ingest 与真实发送，并让 daemon 拒绝启动；warning 不阻断任何运行时行为；无法测量（含挂载点返回全 0 或负数这类退化值）只记为 warning，不当作磁盘已满。阈值由代码固定，不可配置。具体用量可在 `status` 的 `storage` 段看到：SQLite、JSONL/文本日志、资源目录用量与配额，以及剩余空间最少的运行时文件系统。
 
@@ -167,11 +167,11 @@ python -m feishu_shadow_agent maintenance expire-approvals --config config.yaml
 python -m feishu_shadow_agent console --config config.yaml --host 127.0.0.1 --port 8765
 ```
 
-启动时会生成一次性的 bearer token，并在 stdout 输出把 token 放在 URL fragment 的本地访问地址。fragment 不会随 HTTP 请求发送；renderer 会把 token 保存到当前 tab 的 `sessionStorage`，立即从可见 URL 中移除。API 默认只接受 loopback Host header 和 `Authorization: Bearer <token>`，所有响应带 no-store、no-referrer、CSP、nosniff 和禁止嵌入等安全头。
+Console 只允许监听 `localhost` 或 loopback IP。启动时生成 bearer token，并在 stdout 输出把 token 放在 URL fragment 的本地访问地址。fragment 不会随 HTTP 请求发送；renderer 会把 token 保存到当前 tab 的 `sessionStorage`，立即从可见 URL 中移除。请求的 Host 必须匹配所选地址或允许的本机别名；若带端口，须与监听端口相同。API 还要求 `Authorization: Bearer <token>`。所有响应带 no-store、no-referrer、CSP、nosniff 和禁止嵌入等安全头。
 
 Console 覆盖 Dashboard、Approvals、Tasks、Dispatch、Feedback、Policy、Settings 和 Health。读路径通过 `OperatorQueryService` 暴露 dashboard、queue/detail、反馈统计与差异、Policy/Settings、Message Detail 和 Health DTO；写路径通过 `OperatorCommandService` 执行 approval、dispatch recovery、maintenance expiry 和 Product Policy 命令。它不写 `config.yaml`，不直接读 SQLite，不生成 dispatch preview，也不绕过 Product Policy / OperatorCommandService 边界。Health 展示规范化 issue、runtime liveness 和失败命令/dispatch 摘要，不作为默认 raw log viewer。
 
-资源下载先通过 chat policy，再受本地限额保护。单文件超过 `storage.max_resource_bytes` 时，刚下载的文件会被删除，`resources.download_status` 置为 `too_large`，`path` 置空，并把尝试路径和大小写入 `raw_json`。`resource_dir` 用量超过 `storage.max_resource_dir_bytes` 时，刚下载文件会被删除，当前和后续资源标记为 `quota_exceeded` 且 `path` 置空。`too_large` / `quota_exceeded` 会阻塞 task session agent，并创建 owner notification；第一版不让 agent 在缺少资源的情况下语义降级回答。
+资源下载先通过 chat policy，再受本地限额保护。单文件超过 `storage.max_resource_bytes` 时，状态置为 `too_large`；目录达到 `storage.max_resource_dir_bytes` 时，下载前即可拦截，状态置为 `quota_exceeded`。下载后发现超限时，项目会尝试删除临时文件；删除失败写入 `raw_json.delete_error` 和 `resource_download_blocked_by_quota` 日志。目录配额超限后，同一采集服务的后续资源也会在下载前被拦截。两种状态均将 `resources.path` 置空；受阻资源进入 Task Session 输入时，系统会阻塞 agent 并创建 owner notification。
 
 影子模式的 Agent backend 默认 `timeout_seconds: null`，不会在固定 60 秒截断；该模式按消息串行执行，一次无限时调用未返回前，本 tick 的后续消息和 dispatch 会暂停。需要故障隔离上限的部署可显式配置正整数。AI 同事模式使用独立的超时和话题并发设置，见[运行说明](operations/single-group-ai-coworker.md)。startup/runtime health 与 doctor 仍由 `health.timeout_seconds` 限时。
 
