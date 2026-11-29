@@ -6,15 +6,32 @@
 
 Feishu Shadow Agent 是运行在本机的飞书个人助手。它支持影子助手、Codex 直连 AI 同事和 Hermes Gateway AI 同事三种使用方式。
 
-| 方式 | 消息与会话 | 运行入口 | 操作指南 |
-| --- | --- | --- | --- |
-| 影子助手 | 项目轮询 owner 的群内 @ 和私聊，维护任务、审批和发送队列；使用 Hermes、Codex 或 Claude Code 处理任务。 | `daemon` | [首次准备与预演](docs/getting-started.md) |
-| Codex 直连 AI 同事 | 项目接收机器人事件并发布回复；Codex App Server 管理群、话题、私聊会话及原生子 Agent。 | `coworker run --runtime codex` | [Codex 直连](docs/operations/codex-native-coworker.md) |
-| Hermes Gateway AI 同事 | Hermes 的 `coworker` profile 管理飞书连接、会话、回复和原生子 Agent。 | `coworker run --runtime hermes` | [Hermes Gateway](docs/operations/hermes-coworker.md) |
+| 方式与入口 | 接入与回复 | 会话和状态 | 预演 | 指南 |
+| --- | --- | --- | --- | --- |
+| 影子助手 `daemon` | 项目以用户身份轮询已配置群中 @ owner 的消息和私聊，按策略发送或提交审批。 | 项目 SQLite 管理策略、任务和审批；Hermes、Codex 或 Claude Code 处理任务。 | 项目状态隔离、发送预览；Agent 工具仍可能产生外部副作用。 | [首次准备与预演](docs/getting-started.md) |
+| Codex 直连 AI 同事 `coworker run --runtime codex` | 项目接收机器人事件，处理一个配置群和 owner 私聊，按策略发送或交人工处理。 | 项目 SQLite 管理策略和队列；Codex App Server 管理会话及原生子 Agent。 | 项目状态隔离、发送预览；Codex 原生工具受限并关闭多 Agent。 | [Codex 直连](docs/operations/codex-native-coworker.md) |
+| Hermes Gateway AI 同事 `coworker run --runtime hermes` | Hermes 接入飞书并自行回复。 | Hermes profile 管理配置、会话、状态及原生委派。 | 无项目级预演。 | [Hermes Gateway](docs/operations/hermes-coworker.md) |
+| 兼容 AI 同事 `daemon` | 项目接收机器人事件；`agent_direct` 由 Agent 直发，`project` 由项目代发。 | 项目 SQLite 管理策略和队列，可选 Codex 或 Hermes 后端。 | 项目状态隔离、发送预览；Agent 工具仍可能产生外部副作用。 | [兼容 AI 同事](docs/operations/single-group-ai-coworker.md) |
 
-项目还提供由 `daemon` 启动的[兼容 AI 同事路径](docs/operations/single-group-ai-coworker.md)，支持模型直发或项目代发。每个项目 daemon 启动时选择影子助手或一种 AI 同事路径。
+直接启动 `daemon` 时，程序读取当前模式 SQLite 中的生效策略：`coworker.enabled: false` 或未配置时运行影子助手，`true` 时运行兼容 AI 同事。Codex 直连通过独立的 `coworker run --runtime codex` 入口启动，要求生效策略启用 `coworker` 且 `provider: codex`。修改 YAML 中的策略字段后需要导入策略；切换模式时先停止进程，更新生效策略后再重启。生产和预演使用各自的策略库。
 
-影子助手和 Codex 直连使用项目的 SQLite、策略及本地 Operator Console。Hermes Gateway 使用自己的 profile、配置和数据，项目启动入口不加载项目 SQLite 或 `config.yaml`；可选的[群聊伙伴集成](docs/operations/hermes-coworker.md#群聊伙伴)由 Hermes 适配器读取项目中的伙伴名单。同一飞书应用的多个长连接会分流事件；切换接收方前先停止原连接。
+影子助手、Codex 直连及兼容 AI 同事使用项目的 SQLite、策略及本地 Operator Console。Hermes Gateway 使用自己的 profile、配置和数据，项目启动入口不加载项目 SQLite 或 `config.yaml`；可选的[群聊伙伴集成](docs/operations/hermes-coworker.md#群聊伙伴)由 Hermes 适配器读取项目中的伙伴名单。同一飞书应用的多个长连接会分流事件；切换接收方前先停止原连接。
+
+下图简化展示三种主要方式的消息流；是否回复取决于各自的策略和运行结果。
+
+```mermaid
+flowchart LR
+    S0["飞书消息"] -->|用户身份轮询| S1["影子助手"]
+    S1 --> S2["Hermes / Codex / Claude Code"]
+    S2 -->|候选回复| S3["项目发送或审批"]
+
+    C0["飞书机器人事件"] --> C1["Codex 直连"]
+    C1 --> C2["Codex App Server"]
+    C2 -->|候选回复| C3["项目校验、发送或审批"]
+
+    H0["飞书消息"] --> H1["Hermes Gateway"]
+    H1 --> H2["Hermes 回复"]
+```
 
 ## 开始使用
 
