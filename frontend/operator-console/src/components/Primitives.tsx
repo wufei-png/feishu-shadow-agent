@@ -96,11 +96,8 @@ export function Button({
 /**
  * Two-step confirmation for destructive commands.
  *
- * The first click arms the action and states exactly what will happen; the
- * second commits. An armed button disarms itself after a few seconds so a
- * half-pressed destructive command cannot sit waiting on screen, and Escape
- * cancels. This replaces `window.confirm`, which blocks the page, cannot be
- * styled, cannot be tested, and reports nothing when the operator cancels.
+ * The first click shows the confirmation; the second commits. The armed state
+ * expires after six seconds and can also be canceled with Escape.
  */
 export function ConfirmButton({
   children,

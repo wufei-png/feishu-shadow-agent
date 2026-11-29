@@ -21,9 +21,6 @@ const loadMotionFeatures = () => import("motion/react").then((module) => module.
 
 type NavItem = { key: RouteKey; labelKey: string; icon: typeof Home };
 
-/**
- * Group destinations by work, configuration, and system status.
- */
 const navSections: Array<{ key: string; labelKey: string; items: NavItem[] }> = [
   {
     key: "duty",
@@ -57,11 +54,7 @@ const navSections: Array<{ key: string; labelKey: string; items: NavItem[] }> = 
 
 const navItems: NavItem[] = navSections.flatMap((section) => section.items);
 
-/**
- * One screen renders at a time, so bundling every screen into the first payload makes
- * every visit pay for the screens it will not open. Each loads on first visit and
- * is cached by the browser afterwards; on a loopback console that fetch is free.
- */
+// Load each screen on first visit to keep the initial bundle small.
 const ApprovalsScreen = lazy(() => import("./screens/ApprovalsScreen").then((module) => ({ default: module.ApprovalsScreen })));
 const DashboardScreen = lazy(() => import("./screens/DashboardScreen").then((module) => ({ default: module.DashboardScreen })));
 const CoworkerScreen = lazy(() => import("./screens/CoworkerScreen").then((module) => ({ default: module.CoworkerScreen })));
@@ -76,11 +69,8 @@ const TasksScreen = lazy(() => import("./screens/TasksScreen").then((module) => 
 export function App() {
   return (
     /*
-     * LazyMotion keeps the animation feature set lazily loaded, and
-     * `reducedMotion="user"` makes the OS setting authoritative: transform
-     * animations are dropped while opacity transitions still report that state
-     * changed. Both live here rather than in the entry point so tests exercise
-     * the same tree the app runs.
+     * Load animation features on demand and honor the OS reduced-motion setting;
+     * opacity transitions remain available when transforms are disabled.
      */
     <LazyMotion features={loadMotionFeatures} strict>
       <MotionConfig reducedMotion="user">
@@ -155,12 +145,8 @@ function ConsoleShell() {
         />
         <main className="main-surface" id="console-main" ref={main} tabIndex={-1}>
           {/*
-            Keyed so each destination mounts fresh and fades in. There is no
-            exit animation: holding the outgoing screen on screen for even 100ms
-            would make a high-frequency sidebar click feel slow, and a real
-            cross-fade would require overlapping both screens in the layout.
-            Suspense sits outside the animated wrapper so a first visit shows the
-            loading state immediately and the loaded screen still fades in.
+            Mount each destination with an entrance animation. Keeping Suspense
+            outside the animated wrapper shows the loading state immediately.
           */}
           <Suspense fallback={<LoadingState />}>
           <m.div animate="visible" initial="hidden" key={location.route} variants={routeVariants} transition={routeTransition}>

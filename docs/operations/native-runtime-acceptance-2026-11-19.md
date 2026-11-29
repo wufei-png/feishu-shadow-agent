@@ -27,7 +27,7 @@
 
 - 独立 `coworker` profile 以 Hermes 原生 Gateway 处理 owner 私聊、群内 @ 和已有话题回复，均实际收到并发出消息。
 - 原生 `delegate_task` 在群主区、私聊和话题中完成后台任务。话题测试确认结果发回原话题；切换默认配置后的验收样本中，父任务和子 Agent 均使用 `gpt-6-luna`。早期群主区和话题试验曾使用 `gpt-5.6-luna`。
-- Hermes v0.23.2 原版话题后台回复曾因使用话题 ID 创建消息而失败。安装 [适配器补丁](../patches/hermes-0.23.2-feishu-topic-replies.patch)后，同一业务场景真实回投通过。补丁位于本机 Hermes 分支 `codex/feishu-topic-reply-anchor`，提交 `f5765e51`。
+- Hermes v0.23.2 原版话题后台回复曾因使用话题 ID 创建消息而失败。本机 Hermes 分支 `codex/feishu-topic-reply-anchor` 的 `f5765e51` 提交修复了回复锚点，同一业务场景真实回投通过。项目维护的[完整话题补丁](../patches/hermes-0.23.2-feishu-topic-replies.patch)还包含去重、重试及投递账本改动；本条验收记录只覆盖话题回投场景。
 
 ## 迁移与部署记录
 

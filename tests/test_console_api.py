@@ -429,6 +429,24 @@ def test_console_command_defaults_to_loopback_and_prints_token_url(
     assert "http://127.0.0.1:8765/#token=fixed-token" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.0.2.1", "example.com"])  # noqa: S104
+def test_console_rejects_non_loopback_bind_before_starting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any, host: str
+) -> None:
+    config = _write_config(tmp_path)
+    started: list[str] = []
+    monkeypatch.setattr(
+        "feishu_shadow_agent.cli._run_console_server",
+        lambda app, *, host, port: started.append(host),
+    )
+
+    assert main(["console", "--config", str(config), "--host", host]) == 2
+
+    assert "loopback" in capsys.readouterr().err
+    assert started == []
+    assert not (tmp_path / "agent.sqlite3").exists()
+
+
 def test_dashboard_rejects_missing_and_invalid_token(tmp_path: Path) -> None:
     client = _client(tmp_path)
 
@@ -448,6 +466,30 @@ def test_host_validation_rejects_unexpected_host(tmp_path: Path) -> None:
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "forbidden_origin_or_host"
+
+
+@pytest.mark.parametrize(
+    "host_header", ["example.com:8765", "localhost.evil.test:8765", "127.0.0.1:8766"]
+)
+def test_disallowed_host_cannot_change_policy(tmp_path: Path, host_header: str) -> None:
+    client = _client(tmp_path)
+    store = _store(tmp_path)
+    imported = client.post("/api/policy/import-config", headers=_auth(), json={})
+    assert imported.status_code == 200
+    before = store.get_product_policy()
+    audits_before = store.list_policy_audits()
+    assert before is not None and before["reply_policy"]["p2p_auto_reply"] is True
+
+    response = client.patch(
+        "/api/policy/global",
+        headers={**_auth(), "Host": host_header},
+        json={"p2p_auto_reply": False},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "forbidden_origin_or_host"
+    assert store.get_product_policy() == before
+    assert store.list_policy_audits() == audits_before
 
 
 def test_unknown_api_routes_still_require_token(tmp_path: Path) -> None:
@@ -758,6 +800,11 @@ def test_message_detail_api_is_service_backed_and_read_only(tmp_path: Path) -> N
 @pytest.mark.parametrize(
     "method,path",
     [
+        ("GET", "/api/coworker"),
+        ("PATCH", "/api/coworker/policy"),
+        ("POST", "/api/coworker/events/1/discard"),
+        ("POST", "/api/coworker/sessions/1/reset"),
+        ("POST", "/api/coworker/memory/reset"),
         ("GET", "/api/approvals"),
         ("GET", "/api/approvals/a_missing"),
         ("GET", "/api/tasks"),
@@ -777,6 +824,7 @@ def test_message_detail_api_is_service_backed_and_read_only(tmp_path: Path) -> N
         ("POST", "/api/maintenance/retention-prune"),
         ("POST", "/api/maintenance/reply-style-refresh"),
         ("POST", "/api/messages/om_missing/replay"),
+        ("POST", "/api/messages/om_missing/processing/task_session/retry"),
         ("POST", "/api/dispatch/actions/1/retry"),
         ("POST", "/api/dispatch/actions/1/cancel"),
         ("POST", "/api/dispatch/actions/1/mark-sent"),
