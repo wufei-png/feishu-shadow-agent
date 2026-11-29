@@ -9,7 +9,7 @@
 | 用 Hermes 自己的 Gateway、会话和子 Agent 接入飞书 | [Hermes Gateway AI 同事](operations/hermes-coworker.md) |
 | 维护由 `daemon` 启动的 AI 同事，使用 `agent_direct` 或 `project` 发送 | [兼容 AI 同事运行与验证](operations/single-group-ai-coworker.md) |
 
-三种主要方式和兼容入口的配置、数据及发送边界见[当前架构边界](architecture/current-boundaries.md)。
+三种主要方式和兼容入口的配置、数据及发送边界见[当前架构边界](architecture/current-boundaries.md)，启动及消息处理流程图见[运行架构与核心流程](architecture/runtime-flows.md)。
 
 ## 配置、测试与维护
 

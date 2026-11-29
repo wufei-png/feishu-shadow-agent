@@ -33,6 +33,8 @@ flowchart LR
     H1 --> H2["Hermes 回复"]
 ```
 
+组件边界、任务路由、审批和发送的详细流程见[运行架构与核心流程](docs/architecture/runtime-flows.md)。
+
 ## 开始使用
 
 项目启动入口需要 Python 3.11+ 和 uv 0.12.4；影子助手与 Codex 直连还需要 `lark-cli`。按上表选择指南，准备飞书应用及相应 Agent 运行环境。影子助手或 Codex 直连使用项目配置：

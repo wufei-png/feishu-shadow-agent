@@ -2,6 +2,8 @@
 
 This document describes the current implementation boundary for Feishu Shadow Agent. It is the first document to read when extending the runtime, operator surface, or agent prompt contracts. Older files under `docs/plans/` record phased implementation history and should not override this current boundary.
 
+For diagrams of runtime selection, message routing, approval and delivery, see [Runtime Architecture and Core Flows](runtime-flows.md).
+
 ## Product Shape
 
 Feishu Shadow Agent is a local, single-owner Feishu assistant with three main runtime paths:
