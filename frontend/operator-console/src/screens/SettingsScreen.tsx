@@ -36,10 +36,7 @@ const groupLabels: Record<SettingsGroup, { titleKey: string; labelKey: string; i
 const settingsGroups: SettingsGroup[] = ["normal", "advanced", "policy", "diagnostics"];
 
 /**
- * Scopes whose write path belongs to the Policy screen. They are collected into
- * their own group because grouping by visibility alone left the default group
- * 69% policy-owned: the operator landed on a screen of cards they could not act
- * on, most of which only said "edit this elsewhere".
+ * Group Policy-related fields separately from local settings.
  */
 const policyScopes = new Set(["global_policy", "chat_policy", "policy_status", "policy_audit", "policy_import"]);
 
@@ -151,11 +148,7 @@ export function SettingsScreen({ token }: { token: string }) {
 }
 
 /**
- * The operator's own preferences, and the only editable controls in the console.
- *
- * They sit above the catalog rather than inside it: a preference is not a
- * product field, it is never searched or filtered, and it must stay reachable
- * while the catalog is filtered down to nothing.
+ * Keep local preferences outside the catalog so filtering never hides them.
  */
 function SettingsPreferences() {
   const { t } = useTranslation();

@@ -44,8 +44,7 @@ button {
 }
 
 /*
- * Readouts nested inside one panel. They keep the panel's own frame and drop to
- * an h3, so the rail reads as three tiers instead of five identical boxes.
+ * Keep nested readouts within the parent panel's visual hierarchy.
  */
 .signal-section {
   display: grid;
@@ -69,9 +68,7 @@ button {
 }
 
 /*
- * A housekeeping command is not a status readout, so it does not get a panel.
- * Sitting below the panels at a smaller size is the hierarchy that says "read
- * the panels first, then decide whether to press this".
+ * Visually separate housekeeping actions from status readouts.
  */
 .rail-action {
   display: grid;
@@ -423,8 +420,7 @@ h2 {
   flex-wrap: wrap;
   gap: 4px;
   isolation: isolate;
-  /* Sized to its options: a track stretched across a grid column reads as an
-   * empty trough next to the buttons it is supposed to contain. */
+  /* Size the track to its options inside a grid column. */
   width: fit-content;
   max-width: 100%;
   margin-bottom: 14px;
@@ -1222,9 +1218,7 @@ dd {
 }
 
 /*
- * The route to the screen that owns a field's write path. Styled as a quiet
- * action rather than a status badge, because it is the one thing on the card the
- * operator can actually do.
+ * Distinguish the field's edit link from status badges.
  */
 .settings-field-link {
   display: inline-flex;
@@ -1366,9 +1360,7 @@ dd {
 }
 
 /*
- * Armed confirmation. It reads as one control that grew a question rather than
- * as a dialog that interrupted: the prompt sits inline, and the group inherits
- * the parent's flow so nothing shifts position when it opens.
+ * Keep the confirmation prompt in the surrounding layout flow.
  */
 .confirm-group {
   display: inline-flex;

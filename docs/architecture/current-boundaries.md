@@ -48,7 +48,7 @@ These rules belong in deterministic code and tests. Do not delegate them to prom
 - Processing recovery: only terminal or externally blocked `task_router`, `resource_download`, and `task_session` stages may be manually queued. Each retry has a fresh claim token, remains bound to the source revision and task ownership, and never turns uncertain dispatch into an automatic resend.
 - Operator mutations: all state-changing owner actions, including card callbacks, go through Operator Command services and return `CommandResult`.
 - Operator read models: CLI status and console reads go through `OperatorQueryService`, not direct store DTO snapshots.
-- Approval provenance: dry-run approvals/actions never become production sends; production requires a fresh production approval.
+- Approval provenance: dry-run approvals/actions never become production sends. Replies requiring approval need a new production approval; replies that pass the auto-reply gate can create a production send action without one.
 - Full-chain retention: after the configured content window, messages, inactive task state, task background content/reasons, approvals, actions, dispatch results, resources, agent audits, approval commands/feedback, processing errors, and log payloads are scrubbed in place. Minimal audit rows remain. Automatic daemon retention also protects pending work and its related records; manual `retention prune` retains its existing behavior and can scrub paused work.
 
 ## Agent Prompt Architecture And Trust Boundary
@@ -80,7 +80,7 @@ If an agent output crosses these bounds, the code should reject it, downgrade to
 
 ## Module Ownership
 
-- `routing.py`: deterministic routing, owner takeover, duplicate route recovery, and the boundary that decides whether Hermes TaskRouter is needed.
+- `routing.py`: deterministic routing, owner takeover, duplicate route recovery, and the boundary that decides whether the selected Agent Backend's TaskRouter is needed.
 - `policy.py`: Product Policy resolution for resource and reply decisions. Keep chat policy fallback rules here instead of copying them into processing, UI, or store code.
 - `membership.py`: active bot-membership probes, fact expiry, failure attribution, and episode-level owner notification deduplication. Unknown and expired facts must not be treated as confirmed absence.
 - `processing.py`: task-level orchestration from route result to task session, postprocess, reply gate, approval, or send action. New feature branches should prefer extracting helpers over adding more nested branches here.

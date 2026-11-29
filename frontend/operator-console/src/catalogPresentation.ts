@@ -5,13 +5,8 @@ import { enumLabel } from "./presentation";
 import type { SettingsCatalogEntry } from "./types";
 
 /**
- * Resolves the operator-facing copy for a catalog field.
- *
- * Chinese copy is a frontend override; the API's English copy is the source.
- * The override is scoped to Chinese explicitly, because `fallbackLng: "zh-CN"`
- * would otherwise resolve a key that is missing from the English bundle to the
- * Chinese string -- which left every field label and description in Chinese
- * during an English session.
+ * Use the Chinese override only in Chinese sessions; i18next's Chinese fallback
+ * would otherwise replace the API's English copy in English sessions.
  */
 export function catalogText(t: TFunction, entry: SettingsCatalogEntry, field: keyof CatalogTranslation): string {
   if (currentLanguage() !== "zh-CN") {
@@ -25,10 +20,7 @@ function catalogResourceKey(entryKey: string, field: keyof CatalogTranslation): 
 }
 
 /**
- * Renders a catalog value for display. Settings shows these read-only while
- * Policy shows the same values as edit targets and in before/after diffs, so the
- * formatting has to live in one place or the two screens drift apart on what a
- * value looks like.
+ * Format shared catalog values consistently across Settings and Policy.
  */
 export function formatSettingValue(t: TFunction, value: unknown): string {
   if (value === true) {
@@ -44,8 +36,7 @@ export function formatSettingValue(t: TFunction, value: unknown): string {
     return value.length ? value.join(", ") : t("common.none");
   }
   if (typeof value === "object") {
-    // A status object reads as its status. Serializing it puts a wall of JSON in
-    // a slot the operator scans, which is worse than useless.
+    // Prefer the localized status over the serialized object when available.
     const status = (value as { status?: unknown }).status;
     if (typeof status === "string") {
       return enumLabel(t, "status", status);

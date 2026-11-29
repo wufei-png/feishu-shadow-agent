@@ -149,7 +149,8 @@ git diff --check
 - `tests/test_console_api.py`：本地 Operator Console 的 token/Host 校验、dashboard/queue/detail/policy/settings/health API、静态资源 serving 和 `console` CLI 启动输出。
 - `tests/test_retention.py`：有效 watch 延迟、全链路字段级 scrub、最小审计保留、资源删除和 JSONL/text 日志原子脱敏。
 - `tests/test_coworker_native*.py` 和 `tests/test_codex_app_server.py`：Codex 直连的事件、发布、保留期、会话和 App Server 协议。
-- `tests/test_cli.py`：包含 Hermes Gateway 启动入口和对项目级 dry-run 的拒绝；Hermes 自身的适配器测试在 Hermes 仓库运行。
+- `tests/test_cli.py`：包含 Hermes Gateway 启动入口和对项目级 dry-run 的拒绝。
+- [Hermes 伙伴补丁测试脚本](patches/tests/run_hermes_gateway_partners.py)：从 Hermes 检出中导出固定的上游 `v0.23.2` 提交，在临时目录依次应用完整话题补丁和伙伴补丁，再运行伙伴适配器及 Gateway 测试。它不检查正在运行的 Hermes，也不覆盖其他补丁组合；运行命令见 [Hermes 群聊伙伴](operations/hermes-coworker.md#群聊伙伴)。
 
 这些测试验证代码契约，不证明当前机器的 `lark-cli` 授权、飞书权限或所选 Agent CLI 可用；真实环境要跑下面的端到端流程。
 
@@ -385,6 +386,6 @@ tail -n 100 logs/agent.jsonl
 
 资源下载失败时，优先看 `status` 和日志中的 `bot_not_joined`、`bot_invisible`、`resource_download_failed`。仅 bot 身份、受支持 endpoint 的结构化 `error_code=10002` 会将 runtime membership 写为 `absent`；`234002`、`234040`、scope、资源不匹配和文本错误仍是普通下载失败。Operator status 的 membership fact 会显示 `error_code` 和 `error_endpoint`，再据此确认 bot 是否在群里以及该群的 `bot_joined` / `resource_download` 配置。
 
-资源被本地磁盘安全策略挡住时，会看到 `too_large` 或 `quota_exceeded`。这两类状态表示文件已被删除、`resources.path` 已置空，并且 task session agent 默认不会被调用；先调整 `storage.max_resource_bytes` / `storage.max_resource_dir_bytes` 或清理 `storage.resource_dir`，再人工决定是否重放相关消息。
+资源被本地磁盘安全策略挡住时，会看到 `too_large` 或 `quota_exceeded`。两种状态均会清空 `resources.path`；受阻资源进入 Task Session 输入时会阻塞 agent。目录配额也可能在下载前拦截资源；下载后发现超限时会尝试删除临时文件。若 `raw_json.delete_error` 或 `resource_download_blocked_by_quota` 日志显示删除失败，请检查资源目录中残留的 `.part-*` 文件。调整 `storage.max_resource_bytes` / `storage.max_resource_dir_bytes` 或清理 `storage.resource_dir` 后，再人工决定是否重放相关消息。
 
-dispatch 恢复只提供本地 CLI，不提供 owner bot DM 命令；不确定真实发送是否发生时，系统不会自动重发。
+dispatch 恢复可通过本地 CLI 或 Console 的 Dispatch 页面操作；不确定真实发送是否发生时，系统不会自动重发。owner bot DM 不提供 dispatch 恢复命令。

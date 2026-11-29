@@ -3393,7 +3393,80 @@ def test_oversized_resource_download_is_deleted_and_marked_too_large(
     assert resource["download_status"] == "too_large"
     assert resource["path"] is None
     assert "resource_too_large" in resource["raw_json"]
+    assert not Path(fake.downloads[0]["output"]).exists()
     assert not list((tmp_path / "data/resources").rglob("*.bin"))
+
+
+@pytest.mark.parametrize(
+    ("max_bytes", "max_dir_bytes", "expected_status"),
+    [(4, 64, "too_large"), (64, 4, "quota_exceeded")],
+)
+def test_resource_limit_records_failed_temporary_file_cleanup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    max_bytes: int,
+    max_dir_bytes: int,
+    expected_status: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    unlink = Path.unlink
+
+    def fail_partial_unlink(path: Path, missing_ok: bool = False) -> None:
+        if ".bin.part-" in path.name:
+            raise PermissionError("simulated cleanup failure")
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", fail_partial_unlink)
+    fake = FakeFeishuClient()
+    store = SQLiteStore(tmp_path / "agent.sqlite3")
+    cfg = _config(
+        storage=StorageConfig(
+            max_resource_bytes=max_bytes, max_resource_dir_bytes=max_dir_bytes
+        ),
+        chats={"oc_1": ChatPolicyConfig(bot_joined=True)},
+    )
+    _seed_policy(store, cfg)
+    service = IngestionService(
+        store=store,
+        feishu_client=fake,
+        config=cfg,
+        logger=JSONLLogger(tmp_path / "agent.jsonl"),
+    )
+
+    service.process_raw_message(
+        _message(
+            "om_cleanup_failure",
+            mentions=[{"open_id": "ou_owner"}],
+            image_key="img_cleanup_failure",
+        ),
+        source="group_at_me",
+        default_chat_type="group",
+        run_id="run_1",
+    )
+
+    with store.connect() as conn:
+        resource = conn.execute(
+            "SELECT download_status, path, raw_json FROM resources WHERE file_key = ?",
+            ("img_cleanup_failure",),
+        ).fetchone()
+    assert resource["download_status"] == expected_status
+    assert resource["path"] is None
+    assert (
+        json.loads(resource["raw_json"])["delete_error"] == "simulated cleanup failure"
+    )
+    resource_root = tmp_path / "data/resources"
+    assert not list(resource_root.rglob("*.bin"))
+    partials = list(resource_root.rglob("*.bin.part-*"))
+    assert len(partials) == 1 and partials[0].read_bytes() == b"resource"
+    events = [
+        json.loads(line) for line in (tmp_path / "agent.jsonl").read_text().splitlines()
+    ]
+    blocked = next(
+        event
+        for event in events
+        if event["event"] == "resource_download_blocked_by_quota"
+    )
+    assert blocked["data"]["details"]["delete_error"] == "simulated cleanup failure"
 
 
 def test_resource_dir_quota_deletes_download_and_blocks_following_resources(
@@ -3438,6 +3511,7 @@ def test_resource_dir_quota_deletes_download_and_blocks_following_resources(
     }
     assert all(row["path"] is None for row in resources)
     assert any("blocked_after_prior_quota" in row["raw_json"] for row in resources)
+    assert not Path(fake.downloads[0]["output"]).exists()
     assert not list((tmp_path / "data/resources").rglob("*.bin"))
 
 
