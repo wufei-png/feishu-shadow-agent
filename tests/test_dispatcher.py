@@ -699,6 +699,65 @@ def test_p2p_readback_uses_known_chat_type_only_for_matching_chat(
     assert (store.get_message("om_sent") is not None) is matching_chat
 
 
+def test_dry_run_previews_reach_actions_beyond_one_batch(tmp_path: Path) -> None:
+    store, dispatcher, fake = _dispatcher(tmp_path)
+    task_id = _insert_task(store)
+    targets = ["om_first", "om_second"]
+    for target in targets:
+        assert (
+            _create_reply_action(
+                store,
+                task_id=task_id,
+                target_message_id=target,
+                payload={"text": target, "identity": "user"},
+                execution_mode="dry_run",
+            )
+            is not None
+        )
+
+    for run in ("first", "second"):
+        summary = dispatcher.dispatch(
+            run_id=run,
+            limit=1,
+            allow_send_reply_actual=True,
+            allow_owner_notification_actual=False,
+        )
+        assert summary.previewed == 1 and summary.sent == 0
+
+    assert [call["message_id"] for call in fake.reply_calls] == targets
+    assert all(call["dry_run"] for call in fake.reply_calls)
+    assert store.count_pending_actions() == 2
+
+
+def test_dry_run_action_has_no_actual_receipt_recovery(tmp_path: Path) -> None:
+    store, dispatcher, fake = _dispatcher(tmp_path)
+    action_id = _create_reply_action(
+        store,
+        task_id=_insert_task(store),
+        target_message_id="om_target",
+        payload={"text": "preview", "identity": "user"},
+        execution_mode="dry_run",
+    )
+    assert action_id is not None
+    store.finish_action(action_id, status="failed_needs_review", result={})
+    detail = OperatorQueryService(store).dispatch_action_detail(action_id)
+    assert detail is not None
+    assert detail["recommended_actions"] == [
+        f"dispatch inspect --action-id {action_id}",
+        f"dispatch retry --action-id {action_id}",
+        f"dispatch cancel --action-id {action_id}",
+    ]
+    result = OperatorCommandService(
+        store, readback_marker=dispatcher
+    ).mark_dispatch_sent(
+        action_id,
+        sent_message_id="om_receipt",
+        actor="local_cli",
+    )
+    assert result.status == "conflict" and not result.changed
+    assert fake.mget_calls == []
+
+
 def test_dry_run_preview_keeps_action_pending(tmp_path: Path) -> None:
     store, dispatcher, fake = _dispatcher(tmp_path)
     task_id = _insert_task(store)

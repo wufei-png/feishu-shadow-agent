@@ -435,6 +435,11 @@ class Dispatcher:
         action = self.store.get_action(action_id)
         if action is None:
             return {"status": "failed", "error": f"action not found: {action_id}"}
+        if action.execution_mode == "dry_run":
+            return {
+                "status": "failed",
+                "error": "dry-run actions cannot be marked sent",
+            }
         if not self.store.group_send_allowed(action.id, allow_held=True):
             return {"status": "failed", "error": "group policy blocks readback"}
         if not sent_message_id:

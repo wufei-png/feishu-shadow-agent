@@ -2411,7 +2411,9 @@ class SQLiteStore:
               ))
             {_COWORKER_ACTION_CHAT}
             {_scope_condition(scope, ACTION_COWORKER_SQL)}
-            ORDER BY CASE WHEN a.execution_mode = 'production' THEN 0 ELSE 1 END,
+            ORDER BY CASE WHEN a.execution_mode = 'production' THEN 0
+                          WHEN a.result_json IS NULL THEN 1 ELSE 2 END,
+                     CASE WHEN a.execution_mode = 'dry_run' THEN a.updated_at ELSE a.created_at END,
                      a.created_at, a.id
             LIMIT ?
             """  # noqa: S608
@@ -2944,6 +2946,8 @@ class SQLiteStore:
                 raise ValueError(f"action not found: {action_id}")
             if row["status"] == ActionStatus.CANCELLED.value:
                 raise ValueError("cancelled actions cannot be marked sent")
+            if row["execution_mode"] == "dry_run":
+                raise ValueError("dry-run actions cannot be marked sent")
             result_with_id = dict(result)
             result_with_id["sent_message_id"] = sent_message_id
             if readback_message is not None:

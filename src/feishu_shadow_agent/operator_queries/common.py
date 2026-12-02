@@ -224,6 +224,7 @@ def _action_dto(row: sqlite3.Row, *, include_payload: bool) -> dict[str, Any]:
         "source_message_id": data.get("source_message_id"),
         "source_revision": data.get("source_revision"),
         "dry_run": bool(data["dry_run"]),
+        "execution_mode": data["execution_mode"],
         "created_at": data["created_at"],
         "updated_at": data["updated_at"],
         "result_summary": _result_summary(_loads_json_object(data.get("result_json"))),
@@ -311,9 +312,13 @@ def _dispatch_recommended_actions(action: dict[str, Any]) -> list[str]:
             f"dispatch cancel --action-id {action_id}",
         ]
     if action["status"] == ActionStatus.FAILED_NEEDS_REVIEW.value:
+        commands = [f"dispatch inspect --action-id {action_id}"]
+        if action["execution_mode"] == "production":
+            commands.append(
+                f"dispatch mark-sent --action-id {action_id} --sent-message-id <message_id>"
+            )
         return [
-            f"dispatch inspect --action-id {action_id}",
-            f"dispatch mark-sent --action-id {action_id} --sent-message-id <message_id>",
+            *commands,
             f"dispatch retry --action-id {action_id}",
             f"dispatch cancel --action-id {action_id}",
         ]
@@ -413,7 +418,6 @@ agent_audit_dto = _agent_audit_dto
 action_dto = _action_dto
 attempt_dto = _attempt_dto
 readback_summary = _readback_summary
-dispatch_recommended_actions = _dispatch_recommended_actions
 coerce_limit = _coerce_limit
 coerce_offset = _coerce_offset
 sqlite_like_contains = _sqlite_like_contains

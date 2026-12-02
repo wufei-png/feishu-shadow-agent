@@ -19,7 +19,6 @@ from .operator_queries.common import (
     attempt_dto,
     coerce_limit,
     coerce_offset,
-    dispatch_recommended_actions,
     has_core_schema,
     loads_json_object,
     message_dto,
@@ -918,7 +917,7 @@ class OperatorQueryService:
             "action": action_data,
             "attempts": attempt_dtos,
             "readback_summary": readback_summary(attempt_dtos),
-            "recommended_actions": dispatch_recommended_actions(action_data),
+            "recommended_actions": action_data["recommended_actions"],
         }
 
     def message_detail(self, message_id: str) -> dict[str, Any] | None:
