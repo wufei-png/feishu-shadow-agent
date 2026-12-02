@@ -299,7 +299,7 @@ FEISHU_SHADOW_AGENT_REAL_E2E_APPROVAL_ID=a_xxx \
 
 该测试会通过项目的 `LarkCliClient` 向配置 owner 发送真实消息，启动项目回调连接并等待人工点击；默认跳过，未设置开关或 approval ID 时不会触网。点击后会校验本地 feedback 已落库；下游 `send_reply` action 的实际发送仍需由运行中的 production daemon dispatch。
 
-`status` 通过只读 OperatorQueryService 输出 daemon liveness、Product Policy 状态、pending approvals、active tasks、dispatch actions 和最近错误；`replay` 只读取本地状态并预览相关 dispatch。两者都不推进审批过期。超过 `expires_at` 但尚未被显式推进的 approval 仍显示为 `pending`，并通过 `is_overdue`、`overdue_seconds` 和 `recommended_action: expire` 提示 operator。
+`status`、`coworker status` 和 `dispatch inspect` 可以在首次启动前检查本地状态，缺库时会报告结果。`replay --dry-run` 在临时快照中预览相关 dispatch，快照包含 WAL 已提交的消息。这些查询保留原库和审批状态。超过 `expires_at` 的待处理审批仍显示为 `pending`，通过 `is_overdue`、`overdue_seconds` 和 `recommended_action: expire` 提示 operator。
 
 本地 operator mutation 命令通过 OperatorCommandService 输出统一 YAML 结果，顶层字段包括 `status`、`command`、`actor`、`target`、`changed`、`result`、`warnings` 和 `next_actions`。`approve` / `reject` / `send`、dispatch recovery 和 maintenance expiry 都使用这个结构；`status: applied` 或 `no_change` 返回退出码 0，其余失败类状态返回退出码 2。
 

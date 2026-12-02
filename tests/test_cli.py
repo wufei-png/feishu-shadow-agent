@@ -3,6 +3,8 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -474,8 +476,9 @@ def test_status_includes_failed_approval_commands(tmp_path: Path, capsys) -> Non
     assert "policy_audits" not in output
 
 
+@pytest.mark.parametrize("mode", ["production", "dry-run"])
 def test_status_does_not_create_missing_store_or_log_files(
-    tmp_path: Path, capsys
+    tmp_path: Path, capsys, mode: str
 ) -> None:
     config = tmp_path / "config.yaml"
     config.write_text(
@@ -491,14 +494,43 @@ logging:
         encoding="utf-8",
     )
 
-    assert main(["status", "--config", str(config)]) == 0
+    assert main(["status", "--config", str(config), "--mode", mode]) == 0
 
     output = yaml.safe_load(capsys.readouterr().out)
     assert output["daemon_liveness"]["status"] == "not_started"
     assert output["policy_status"]["initialized"] is False
     assert output["policy_status"]["policy_import_diff"]["status"] == "differs"
-    assert not (tmp_path / "data" / "missing.sqlite3").exists()
-    assert not (tmp_path / "logs" / "agent.jsonl").exists()
+    assert output["store_status"]["status"] == "missing"
+    assert set(tmp_path.iterdir()) == {config}
+
+
+@pytest.mark.parametrize("command", [["status"], ["coworker", "status"]])
+def test_status_leaves_uninitialized_database_empty(
+    tmp_path: Path, capsys, command: list[str]
+) -> None:
+    config = _write_config(tmp_path)
+    path = tmp_path / "agent.sqlite3"
+    path.touch()
+    assert main([*command, "--config", str(config)]) == 0
+    snapshot = yaml.safe_load(capsys.readouterr().out)
+    assert snapshot.get("store_status", snapshot)["status"] == "schema_uninitialized"
+    assert path.read_bytes() == b""
+
+
+@pytest.mark.parametrize("mode", ["production", "dry-run"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["replay", "--dry-run", "--message-id", "om_missing"],
+        ["dispatch", "inspect", "--action-id", "1"],
+    ],
+)
+def test_inspecting_missing_records_leaves_data_directory_untouched(
+    tmp_path: Path, command: list[str], mode: str
+) -> None:
+    config = _write_config(tmp_path)
+    assert main([*command, "--config", str(config), "--mode", mode]) == 2
+    assert set(tmp_path.iterdir()) == {config}
 
 
 def test_dry_run_coworker_cannot_confirm_real_receipt(tmp_path: Path, capsys) -> None:
@@ -523,6 +555,20 @@ def test_dry_run_coworker_cannot_confirm_real_receipt(tmp_path: Path, capsys) ->
     )
     assert "dry-run" in capsys.readouterr().err
     assert set(tmp_path.iterdir()) == {config}
+
+
+@pytest.mark.parametrize(
+    "command", [["coworker", "status"], ["dispatch", "inspect", "--action-id", "1"]]
+)
+def test_unreadable_store_produces_cli_diagnostic(
+    tmp_path: Path, capsys, command: list[str]
+) -> None:
+    config = _write_config(tmp_path)
+    database = tmp_path / "agent.sqlite3"
+    database.write_bytes(b"invalid SQLite file")
+    assert main([*command, "--config", str(config)]) == 2
+    assert "database error" in capsys.readouterr().err
+    assert database.read_bytes() == b"invalid SQLite file"
 
 
 def test_status_active_tasks_excludes_expired_watch_windows(
@@ -933,6 +979,36 @@ def test_replay_explains_current_state_without_real_db_mutation(
     with store.connect() as conn:
         action_count = conn.execute("SELECT COUNT(*) AS c FROM actions").fetchone()["c"]
     assert action_count == 0
+
+
+def test_replay_reads_committed_messages_in_an_open_wal(tmp_path: Path, capsys) -> None:
+    config = _write_config(tmp_path)
+    store = _store(tmp_path)
+    store.initialize()
+    with closing(sqlite3.connect(store.path)) as writer:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute(
+            "INSERT INTO messages(message_id, raw_json, inserted_at) VALUES (?, '{}', 'now')",
+            ("om_in_wal",),
+        )
+        writer.commit()
+        assert Path(str(store.path) + "-wal").stat().st_size > 0
+        assert (
+            main(
+                [
+                    "replay",
+                    "--config",
+                    str(config),
+                    "--message-id",
+                    "om_in_wal",
+                    "--dry-run",
+                ]
+            )
+            == 0
+        )
+    output = yaml.safe_load(capsys.readouterr().out)
+    assert output["state"]["message"]["message_id"] == "om_in_wal"
 
 
 def test_replay_shows_overdue_pending_approvals_without_mutation(

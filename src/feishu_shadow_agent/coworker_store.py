@@ -5,10 +5,13 @@ import os
 import shlex
 import socket
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, cast
 
+from .store.policy_store import COWORKER_POLICY_KEY, read_product_policy
+from .store.schema import is_current_schema, is_uninitialized_schema
 from .store.sqlite_store import SQLiteStore
 from .time_utils import shift_instant
 
@@ -331,9 +334,21 @@ class CoworkerStore:
             )
             return cursor.rowcount == 1
 
-    def status(self, *, limit: int = 50) -> dict[str, Any]:
-        self.store.initialize()
-        with self.store.connect() as conn:
+    def status(
+        self, *, limit: int = 50, include_handoff_command: bool = True
+    ) -> dict[str, Any]:
+        if not self.store.path.exists():
+            return {"status": "database_missing"}
+        with closing(self.store.connect_readonly()) as conn:
+            conn.execute("BEGIN")
+            if is_uninitialized_schema(conn):
+                return {"status": "schema_uninitialized"}
+            if not is_current_schema(conn):
+                return {"status": "schema_incompatible"}
+            effective_policy = read_product_policy(conn, COWORKER_POLICY_KEY)
+            memory = conn.execute(
+                "SELECT value_json FROM checkpoints WHERE key = 'coworker.memory_maintenance'"
+            ).fetchone()
             sessions = conn.execute(
                 "SELECT id, app_id, chat_id, thread_id, provider, generation, state, updated_at FROM coworker_sessions ORDER BY id DESC LIMIT ?",
                 (limit,),
@@ -368,7 +383,7 @@ class CoworkerStore:
                 (limit,),
             ).fetchall()
             handoffs = conn.execute(
-                """SELECT h.session_id, h.status, h.error, h.updated_at, s.app_id, s.chat_id,
+                """SELECT h.session_id, h.status, h.error, h.updated_at, s.app_id, s.chat_id, s.state,
                           s.thread_id AS topic_key, s.backend_session_id, s.agent_working_dir
                    FROM coworker_native_handoffs h JOIN coworker_sessions s ON s.id = h.session_id
                    ORDER BY h.updated_at DESC LIMIT ?""",
@@ -388,6 +403,7 @@ class CoworkerStore:
                 (limit,),
             ).fetchall()
         return {
+            "effective_policy": effective_policy,
             "sessions": [dict(row) for row in sessions],
             "events": [dict(row) for row in events],
             "delegations": [dict(row) for row in delegations],
@@ -401,15 +417,17 @@ class CoworkerStore:
                         row["status"],
                         row["agent_working_dir"],
                         row["backend_session_id"],
-                    ),
+                    )
+                    if include_handoff_command and row["state"] == "active"
+                    else None,
                 }
                 for row in handoffs
             ],
             "native_watches": [dict(row) for row in watches],
             "native_steers": [dict(row) for row in steers],
-            "memory_maintenance": self.store.get_checkpoint(
-                "coworker.memory_maintenance"
-            ),
+            "memory_maintenance": None
+            if memory is None
+            else json.loads(memory["value_json"]),
         }
 
     def discard_event(self, event_id: int, *, daemon_stopped: bool) -> None:

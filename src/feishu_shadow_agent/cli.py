@@ -102,6 +102,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
+    except (IncompatibleSchemaError, sqlite3.DatabaseError) as exc:
+        print(f"database error: {exc}", file=sys.stderr)
+        return 2
     except EvalError as exc:
         print(f"eval error: {exc}", file=sys.stderr)
         return 2
@@ -838,18 +841,7 @@ def _handle_config_validate(args: argparse.Namespace) -> int:
 
 
 def _handle_status(args: argparse.Namespace) -> int:
-    loaded = ConfigService().load(args.config)
-    if args.mode == "dry-run":
-        loaded, store, _ = _load_runtime(args.config, mode=args.mode)
-    else:
-        store = SQLiteStore(
-            resolve_relative_path(loaded.config.storage.sqlite_path, loaded.base_dir)
-        )
-    sqlite_path = resolve_relative_path(
-        loaded.config.storage.sqlite_path, loaded.base_dir
-    )
-    if sqlite_path.exists():
-        store.initialize()
+    loaded, store = _query_store(args)
     snapshot = OperatorQueryService(
         store, policy_import_source=loaded.config, base_dir=loaded.base_dir
     ).dashboard_snapshot()
@@ -859,26 +851,21 @@ def _handle_status(args: argparse.Namespace) -> int:
 
 
 def _handle_coworker_status(args: argparse.Namespace) -> int:
-    loaded = ConfigService().load(args.config)
-    if args.mode == "dry-run":
-        loaded = dry_run_config(loaded)
-    path = resolve_relative_path(loaded.config.storage.sqlite_path, loaded.base_dir)
-    if not path.exists():
-        print(
-            yaml.safe_dump({"status": "database_missing"}, allow_unicode=True), end=""
-        )
-        return 0
-    store = SQLiteStore(path)
-    snapshot = CoworkerStore(store).status()
-    effective_policy = store.get_product_policy(COWORKER_POLICY_KEY)
-    snapshot["effective_policy"] = effective_policy
-    if effective_policy is not None:
-        snapshot["effective_send_mode"] = effective_policy.get("send_mode", "project")
-    snapshot["policy_matches_config"] = (
-        effective_policy == loaded.config.coworker.model_dump(mode="json")
-        if effective_policy is not None
-        else not loaded.config.coworker.enabled
+    loaded, store = _query_store(args)
+    snapshot = CoworkerStore(store).status(
+        include_handoff_command=args.mode != "dry-run"
     )
+    if "effective_policy" in snapshot:
+        effective_policy = snapshot["effective_policy"]
+        if effective_policy is not None:
+            snapshot["effective_send_mode"] = effective_policy.get(
+                "send_mode", "project"
+            )
+        snapshot["policy_matches_config"] = (
+            effective_policy == loaded.config.coworker.model_dump(mode="json")
+            if effective_policy is not None
+            else not loaded.config.coworker.enabled
+        )
     print(yaml.safe_dump(snapshot, allow_unicode=True, sort_keys=False), end="")
     return 0
 
@@ -1132,7 +1119,7 @@ def _handle_local_approval_command(
 
 
 def _handle_replay(args: argparse.Namespace) -> int:
-    loaded, store, _ = _load_runtime(args.config, mode=args.mode)
+    loaded, store = _query_store(args)
     output = replay_message_dry_run(
         loaded_config=loaded,
         store=store,
@@ -1447,7 +1434,7 @@ def _handle_policy_delete_chat(args: argparse.Namespace) -> int:
 
 
 def _handle_dispatch_inspect(args: argparse.Namespace) -> int:
-    _, store, _ = _load_runtime(args.config, mode=args.mode)
+    _, store = _query_store(args)
     result = OperatorCommandService(store).inspect_dispatch_action(
         args.action_id, actor="local_cli"
     )
@@ -1527,6 +1514,15 @@ def _chat_policy_changes_from_args(args: argparse.Namespace) -> dict[str, object
         "allow_user_fallback": args.allow_user_fallback,
         "resource_download": args.resource_download,
     }
+
+
+def _query_store(args: argparse.Namespace) -> tuple[LoadedConfig, SQLiteStore]:
+    loaded = ConfigService().load(args.config)
+    if args.mode == "dry-run":
+        loaded = dry_run_config(loaded)
+    return loaded, SQLiteStore(
+        resolve_relative_path(loaded.config.storage.sqlite_path, loaded.base_dir)
+    )
 
 
 def _load_runtime(

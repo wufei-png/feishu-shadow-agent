@@ -34,7 +34,6 @@ from .operator_queries.health import (
     daemon_runs,
     recent_errors,
     run_runtime_summary,
-    store_read_uri,
 )
 from .operator_queries.message_detail import MessageDetailQuery
 from .operator_queries.policy import PolicyQuery
@@ -998,14 +997,16 @@ class OperatorQueryService:
     def _connect(self) -> sqlite3.Connection:
         if not self.store.path.exists():
             raise ReadStoreUnavailable("SQLite store does not exist.")
-        uri = store_read_uri(self.store.path)
         try:
-            conn = sqlite3.connect(uri, uri=True)
+            conn = self.store.connect_readonly()
         except sqlite3.OperationalError as exc:
             raise ReadStoreUnavailable(str(exc)) from exc
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA query_only = ON")
-        if not has_core_schema(conn):
+        try:
+            initialized = has_core_schema(conn)
+        except sqlite3.DatabaseError as exc:
+            conn.close()
+            raise ReadStoreUnavailable(str(exc)) from exc
+        if not initialized:
             conn.close()
             raise ReadStoreUnavailable("SQLite store schema is not initialized.")
         return conn

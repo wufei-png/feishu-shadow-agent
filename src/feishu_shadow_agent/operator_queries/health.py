@@ -4,9 +4,7 @@ import re
 import sqlite3
 from collections.abc import Callable
 from datetime import timedelta
-from pathlib import Path
 from typing import Any, cast
-from urllib.parse import quote
 
 from ..policy import ProductPolicyInvalidError, ProductPolicyMissingError
 from ..store.schema import is_current_schema, is_uninitialized_schema
@@ -331,7 +329,7 @@ class HealthQuery:
                 "schema_initialized": False,
             }
         try:
-            conn = sqlite3.connect(store_read_uri(self.store.path), uri=True)
+            conn = self.store.connect_readonly()
         except sqlite3.OperationalError:
             return {
                 "status": "unreadable",
@@ -339,8 +337,6 @@ class HealthQuery:
                 "schema_initialized": False,
             }
         try:
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA query_only = ON")
             if not is_uninitialized_schema(conn) and not is_current_schema(conn):
                 conn.close()
                 return {
@@ -697,10 +693,6 @@ def _slug(value: str) -> str:
     return slug or "unknown"
 
 
-def _store_read_uri(path: Path) -> str:
-    return f"file:{quote(str(path.resolve()), safe='/')}?mode=ro"
-
-
 def _daemon_runs(
     conn: sqlite3.Connection, *, now: str, stale_after_seconds: int
 ) -> tuple[sqlite3.Row | None, sqlite3.Row | None]:
@@ -844,4 +836,3 @@ daemon_runs = _daemon_runs
 recent_errors = _recent_errors
 run_runtime_summary = _run_runtime_summary
 daemon_liveness = _daemon_liveness
-store_read_uri = _store_read_uri

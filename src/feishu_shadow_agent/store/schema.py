@@ -88,6 +88,5 @@ def require_current_schema(conn: sqlite3.Connection) -> None:
         raise IncompatibleSchemaError(
             "SQLite database is not the current schema baseline "
             f"(application_id={application_id}, version={version}; "
-            f"expected application_id={SQLITE_APPLICATION_ID}, version={SQLITE_SCHEMA_VERSION}); "
-            "configure an empty database"
+            f"expected application_id={SQLITE_APPLICATION_ID}, version={SQLITE_SCHEMA_VERSION})"
         )

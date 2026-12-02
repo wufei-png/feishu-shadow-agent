@@ -5,6 +5,7 @@ import re
 import sqlite3
 import threading
 from collections.abc import Callable, Iterable
+from contextlib import closing
 from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -286,6 +287,12 @@ class SQLiteStore:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute(f"PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_MS}")
+        return conn
+
+    def connect_readonly(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only = ON")
         return conn
 
     def initialize(self) -> None:
@@ -2669,8 +2676,13 @@ class SQLiteStore:
         return _dispatch_attempt_from_row(row)
 
     def get_dispatch_inspection(self, action_id: int) -> dict[str, Any] | None:
-        self.initialize()
-        with self.connect() as conn:
+        if not self.path.exists():
+            return None
+        with closing(self.connect_readonly()) as conn:
+            conn.execute("BEGIN")
+            if is_uninitialized_schema(conn):
+                return None
+            require_current_schema(conn)
             action = conn.execute(
                 "SELECT * FROM actions WHERE id = ?", (action_id,)
             ).fetchone()

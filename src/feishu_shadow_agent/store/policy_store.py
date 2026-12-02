@@ -18,6 +18,16 @@ def stored_coworker_defaults(policy: dict[str, Any]) -> dict[str, Any]:
     return {"send_mode": "project", "memory_maintenance": True, **policy}
 
 
+def read_product_policy(conn: sqlite3.Connection, key: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        "SELECT policy_json FROM product_policies WHERE key = ?", (key,)
+    ).fetchone()
+    if row is None:
+        return None
+    policy = json.loads(row["policy_json"])
+    return stored_coworker_defaults(policy) if key == COWORKER_POLICY_KEY else policy
+
+
 class PolicyStore:
     """Policy persistence using the caller's SQLite lifecycle and transactions."""
 
@@ -37,16 +47,7 @@ class PolicyStore:
     ) -> dict[str, Any] | None:
         self.initialize()
         with self.connect() as conn:
-            row = conn.execute(
-                "SELECT policy_json FROM product_policies WHERE key = ?",
-                (key,),
-            ).fetchone()
-        if row is None:
-            return None
-        policy = json.loads(row["policy_json"])
-        if key == COWORKER_POLICY_KEY:
-            policy = stored_coworker_defaults(policy)
-        return policy
+            return read_product_policy(conn, key)
 
     def get_chat_product_policy(self, chat_id: str) -> dict[str, Any] | None:
         self.initialize()

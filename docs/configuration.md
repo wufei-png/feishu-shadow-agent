@@ -137,9 +137,9 @@ python -m feishu_shadow_agent console --config config.yaml --host 127.0.0.1 --po
 
 当前 `store/schema.sql` 的 SQLite schema 为 v13。空库初始化为 v13，已标记的 v9 至 v12 数据库会事务式升级。项目会拒绝打开其他版本或未标记的已有数据库。预演可从已标记的 v9 至 v13 库只读提取生产策略，其他只读入口以各自说明为准。
 
-每个 SQLite 连接都会启用 `PRAGMA foreign_keys = ON` 和 `PRAGMA busy_timeout = 5000`，避免 daemon、status、replay 或本地审批命令短暂并发时立即报 `database is locked`。
+daemon 和审批命令的读写连接启用外键约束，等待写锁的超时为 5 秒。`status`、`coworker status` 和 `dispatch inspect` 以只读方式打开所选模式已有的库。可以在首次启动前运行这些命令查看状态，建库、导入策略和 schema 升级由写入入口执行。
 
-项目不设置 `PRAGMA journal_mode=WAL`，沿用数据库当前的 journal mode。WAL 会额外生成 `-wal`/`-shm` 文件，复制或清理数据库时需要一并考虑。连接使用 busy timeout 等待短暂写锁。
+项目沿用数据库当前的 journal mode。WAL 模式下，新提交的数据可能还在 `-wal` 文件中。`replay --dry-run` 用 SQLite 在线备份创建一致的临时副本，随后在副本上执行回放。
 
 `storage`、`logging` 和 `storage.resource_dir` 可能位于不同挂载点。`doctor` 与运行时 health 共用同一套只读测量（`runtime_storage_capacity`），检查这些路径所在文件系统的剩余空间：低于 `max(1 GiB, 总量 10%)` 记为 warning，低于 `max(256 MiB, 总量 2%)`（上限 `1 GiB`）记为 critical。critical 会阻断 ingest 与真实发送，并让 daemon 拒绝启动；warning 不阻断任何运行时行为；无法测量（含挂载点返回全 0 或负数这类退化值）只记为 warning，不当作磁盘已满。阈值由代码固定，不可配置。具体用量可在 `status` 的 `storage` 段看到：SQLite、JSONL/文本日志、资源目录用量与配额，以及剩余空间最少的运行时文件系统。
 

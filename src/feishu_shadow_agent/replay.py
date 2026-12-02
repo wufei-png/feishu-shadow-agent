@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import shutil
 import tempfile
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +22,8 @@ def replay_message_dry_run(
     lark_client_factory: Callable[..., Any] = LarkCliClient,
 ) -> dict[str, Any] | None:
     """Explain one message and preview related pending dispatch without touching the real DB."""
+    if not store.path.exists():
+        return None
     client = lark_client_factory(
         path=loaded_config.config.lark_cli.path,
         timeout_seconds=loaded_config.config.lark_cli.timeout_seconds,
@@ -30,9 +32,12 @@ def replay_message_dry_run(
     previews: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="feishu-shadow-agent-replay-") as tmp:
         temp_db = Path(tmp) / "agent.sqlite3"
-        if store.path.exists():
-            shutil.copy2(store.path, temp_db)
         temp_store = SQLiteStore(temp_db)
+        with (
+            closing(store.connect_readonly()) as source,
+            closing(temp_store.connect()) as target,
+        ):
+            source.backup(target)
         temp_store.initialize()
         summary = temp_store.replay_summary(message_id)
         if summary is None:
