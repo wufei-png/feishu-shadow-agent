@@ -96,7 +96,7 @@ uv run --locked pre-commit run --all-files
 
 ## 发布产物
 
-GitHub Release 附加同一次构建生成的 source distribution 和 wheel。前端锁定的 Vite 要求 Node.js `^20.19.0 || >=22.12.0`。修改 Operator Console 后，先安装前端依赖并重新构建 renderer，再构建 Python 包：
+CI 将 source distribution 和 wheel 上传到 GitHub Actions 的 `python-distributions` 产物。发布 GitHub Release 时附上这两个文件。Operator Console 的完整工具链可使用 Node.js 22.13 及以上的 22.x，或 24.x。修改控制台后，先验证并构建前端，再构建 Python 包。
 
 ```bash
 npm --prefix frontend/operator-console ci

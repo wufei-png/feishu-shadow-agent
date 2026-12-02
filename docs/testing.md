@@ -69,7 +69,7 @@ uv run --locked pytest -q tests/test_coworker_native.py tests/test_coworker_nati
 uv run --locked pytest -q tests/test_cli.py tests/test_business_modes.py
 ```
 
-Operator Console 前端验证需要 Node.js `^20.19.0 || >=22.12.0`：
+Operator Console 的 CI 使用 Node.js 22.x。运行整套 lint、Vitest 和构建时可使用 22.13 及以上的 22.x，或 24.x。
 
 ```bash
 npm --prefix frontend/operator-console ci
@@ -86,7 +86,7 @@ node .github/scripts/frontend-audit.mjs
 Operator Console 发布产物验证：
 
 ```bash
-rm -rf dist build
+release_check=$(mktemp -d)
 npm --prefix frontend/operator-console ci
 npm --prefix frontend/operator-console run lint
 npm --prefix frontend/operator-console test
@@ -96,15 +96,16 @@ uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked --extra cards pyright
 uv run --locked pip-audit --local --skip-editable --progress-spinner off
-uv run --locked python -m build
-python3.11 -m venv /tmp/feishu-shadow-agent-release-check
-/tmp/feishu-shadow-agent-release-check/bin/python -m pip install dist/*.whl
-/tmp/feishu-shadow-agent-release-check/bin/python -m feishu_shadow_agent console --help
-python - <<'PY'
+uv run --locked python -m build --outdir "$release_check/dist"
+uv venv --python 3.11 "$release_check/venv"
+uv pip install --python "$release_check/venv/bin/python" "$release_check"/dist/*.whl
+(cd "$release_check" && venv/bin/python -m feishu_shadow_agent console --help)
+uv run --locked python - "$release_check/dist" <<'PY'
+import sys
 import zipfile
 from pathlib import Path
 
-wheel = next(Path("dist").glob("*.whl"))
+wheel = next(Path(sys.argv[1]).glob("*.whl"))
 with zipfile.ZipFile(wheel) as archive:
     names = set(archive.namelist())
     index = "feishu_shadow_agent/console_static/index.html"
