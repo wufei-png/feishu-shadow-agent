@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from .message_normalization import MessageNormalizer, mention_details
-from .time_utils import parse_instant_or_none
+from .time_utils import format_instant, parse_instant_or_none
 
 
 def read_cached_history(
@@ -27,15 +27,14 @@ def read_cached_history(
         raise ValueError("app, chat, and a limit between 1 and 100 are required")
     if before_event_id is not None and before_event_id < 1:
         raise ValueError("before-event-id must be positive")
-    if (since is not None and parse_instant_or_none(since) is None) or (
-        until is not None and parse_instant_or_none(until) is None
-    ):
+    start = parse_instant_or_none(since)
+    end = parse_instant_or_none(until)
+    if (since is not None and start is None) or (until is not None and end is None):
         raise ValueError("since and until must be timestamps with timezone offsets")
-    if since and until:
-        start = parse_instant_or_none(since)
-        end = parse_instant_or_none(until)
-        if start is not None and end is not None and start >= end:
-            raise ValueError("since must precede until")
+    if start is not None and end is not None and start >= end:
+        raise ValueError("since must precede until")
+    since = format_instant(start) if start is not None else None
+    until = format_instant(end) if end is not None else None
     escaped = (
         None
         if not query

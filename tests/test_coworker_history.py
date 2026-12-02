@@ -191,6 +191,16 @@ def test_cache_time_filter_and_pagination_have_no_total_message_limit(
         _record(store, f"m{i}", chat_id="group", thread_id="topic", text=f"item {i}")
     with store.connect() as conn:
         conn.execute("UPDATE messages SET sent_at = '2026-11-18T03:00:00Z'")
+    # The same interval can arrive from clients using basic ISO timezone offsets.
+    basic_offset = read_cached_history(
+        store.path,
+        app_id="app",
+        chat_id="group",
+        since="2026-11-18T11:00:00+0800",
+        until="2026-11-18T11:01:00+0800",
+        limit=1,
+    )
+    assert len(basic_offset["messages"]) == 1
     cursor = None
     seen: set[str] = set()
     while True:
