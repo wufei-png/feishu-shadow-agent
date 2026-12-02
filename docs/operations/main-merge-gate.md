@@ -74,6 +74,4 @@ PR comment 中记录原因、授权 owner、目标 SHA、时间和对应 CI run�
 
 ## 验收记录
 
-启用时在本节记录 ruleset ID、启用时间、测试 PR、直推拒绝结果、缺 check 的拒绝
-结果、全部 check 后的合入结果，以及紧急绕过配置的读取结果。当前记录由会话
-`post-mvp/02-main-protection` 在规则实际启用后补全。
+2026-09-20 启用时的 ruleset ID、直推拒绝结果、测试 PR 和必需检查的合入结果见[合并门禁验收记录](main-merge-gate-validation.md)。记录中注明了直推测试与放行账号配置变更的先后顺序。
