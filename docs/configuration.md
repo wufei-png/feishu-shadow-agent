@@ -263,7 +263,11 @@ Reply postprocess 和 owner style refresh 也是 `hermes chat -q -Q` 一次性�
 
 它们不传 `--resume`，不注入 native skill 请求或 `agent_backend.explicit_context.paths`，也不改变 task session。`reply_postprocess.model/provider` 为 `null` 时继承所选 backend 支持的 model/provider 配置。
 
-`reply-style refresh --dry-run` 只拉取和过滤 owner 样本，输出计数和基础字符统计，不调用 Agent、不写 profile。群样本仅来自已配置群；私聊样本在完整枚举并排除机器人会话后按 chat ID 查询。枚举失败时只跳过私聊样本，并在统计中返回 `p2p_scope_error`。非 dry-run 在样本数达到 `min_samples` 后调用 summarizer，成功后通过临时文件原子替换 `owner_style.profile_path`。
+风格预演和正式刷新采集相同范围的消息。群样本来自当前已配置的群，私聊样本来自完整枚举后确认对方为真人的会话。两者都按 chat ID 搜索，只保留 owner 本人发送且尚未撤回的文本样本。私聊范围无法确认时，统计中返回 `p2p_scope_error`，已获准的群样本仍可使用。
+
+到达 `max_samples` 前，群和私聊交错排入取样顺序，每轮从每个仍有样本的会话取一条，保留该会话内的搜索结果顺序。例如有两个群和一个真人私聊，三个会话都有合格消息时，前三条各来自一个会话。
+
+`reply-style refresh --dry-run` 输出样本计数和字符统计。正式刷新在样本数达到 `min_samples` 时调用摘要模型，通过内容检查后原子替换 `owner_style.profile_path`。预演控制台只提供「预演刷新」。
 
 ### `mode: http` 的范围
 

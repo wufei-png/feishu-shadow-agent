@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +44,7 @@ class FakeFeishu:
                     "chat_id": row["chat_id"],
                     "chat_mode": "p2p",
                     "p2p_target_id": row.get("peer_id", "ou_person"),
-                    "p2p_target_type": "user",
+                    "p2p_target_type": row.get("peer_type", "user"),
                 }
                 for row in self.items
                 if row.get("chat_type") == "p2p"
@@ -243,23 +244,40 @@ def test_reply_style_refresh_dry_run_filters_samples_without_hermes_or_write(
     assert not (tmp_path / "data" / "owner_style.zh.md").exists()
 
 
-def test_reply_style_preview_scopes_groups_and_excludes_bot_p2p(
-    tmp_path: Path,
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_reply_style_scopes_groups_and_excludes_bot_p2p(
+    tmp_path: Path, dry_run: bool
 ) -> None:
     backend = FakeBackend()
-    allowed = _raw("om_allowed", "allowed")
-    foreign = _raw("om_foreign", "foreign") | {"chat_id": "oc_foreign"}
-    direct = _raw("om_p2p", "direct") | {"chat_id": "oc_p2p", "chat_type": "p2p"}
-    bot = _raw("om_bot", "bot") | {
+    backend.outputs.append({"status": "ok", "profile_markdown": "# Owner Reply Style"})
+    allowed = _raw("om_allowed", "allowed group sample")
+    foreign = _raw("om_foreign", "foreign group sample") | {"chat_id": "oc_foreign"}
+    direct = _raw("om_p2p", "human private sample") | {
+        "chat_id": "oc_p2p",
+        "chat_type": "p2p",
+    }
+    bot = _raw("om_bot", "bot private sample") | {
         "chat_id": "oc_bot",
         "chat_type": "p2p",
         "peer_id": "ou_bot",
     }
+    other_bot = _raw("om_other_bot", "another bot private sample") | {
+        "chat_id": "oc_other_bot",
+        "chat_type": "p2p",
+        "peer_id": "ou_other_bot",
+        "peer_type": "bot",
+    }
+    other_author = _raw("om_other_author", "colleague's message") | {
+        "sender_id": "ou_colleague"
+    }
+    recalled = _raw("om_recalled", "withdrawn message") | {"deleted": True}
     refresher = _refresher(
-        tmp_path, items=[allowed, foreign, direct, bot], backend=backend
+        tmp_path,
+        items=[allowed, foreign, direct, bot, other_bot, other_author, recalled],
+        backend=backend,
     )
 
-    result = refresher.refresh(dry_run=True, run_id="run_1")
+    result = refresher.refresh(dry_run=dry_run, run_id="run_1")
 
     client = refresher.feishu_client
     assert isinstance(client, FakeFeishu)
@@ -267,10 +285,23 @@ def test_reply_style_preview_scopes_groups_and_excludes_bot_p2p(
         ("group", "oc_allowed"),
         ("p2p", "oc_p2p"),
     ]
-    assert result.pulled_count == result.selected_count == 2
+    assert result.pulled_count == 4 and result.selected_count == 2
+    if dry_run:
+        assert backend.prompts == []
+    else:
+        assert result.wrote_profile
+        (prompt,) = backend.prompts
+        assert "allowed group sample" in prompt and "human private sample" in prompt
+        assert (
+            "bot private sample" not in prompt and "foreign group sample" not in prompt
+        )
+        assert "colleague's message" not in prompt and "withdrawn message" not in prompt
 
 
-def test_reply_style_preview_skips_p2p_if_enumeration_fails(tmp_path: Path) -> None:
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_reply_style_skips_p2p_if_enumeration_fails(
+    tmp_path: Path, dry_run: bool
+) -> None:
     refresher = _refresher(
         tmp_path, items=[_raw("om_allowed", "allowed")], backend=FakeBackend()
     )
@@ -281,11 +312,43 @@ def test_reply_style_preview_skips_p2p_if_enumeration_fails(tmp_path: Path) -> N
 
     client = FailedEnumeration([_raw("om_allowed", "allowed")])
     refresher.feishu_client = client
-    result = refresher.refresh(dry_run=True, run_id="run_1")
+    result = refresher.refresh(dry_run=dry_run, run_id="run_1")
 
     assert result.selected_count == 1
     assert result.stats["p2p_scope_error"] == "incomplete enumeration"
     assert [call["chat_type"] for call in client.calls] == ["group"]
+
+
+@pytest.mark.parametrize(
+    ("limit", "expected"),
+    [
+        (2, ["group 1", "private 1"]),
+        (4, ["group 1", "private 1", "quiet group", "group 2"]),
+    ],
+)
+def test_style_limit_rotates_across_conversations(
+    tmp_path: Path, limit: int, expected: list[str]
+) -> None:
+    backend = FakeBackend()
+    backend.outputs.append({"status": "ok", "profile_markdown": "# Owner Reply Style"})
+    config = _config(max_samples=limit)
+    config.chats["oc_quiet"] = ChatPolicyConfig()
+    items = [
+        *[_raw(f"om_group_{n}", f"group {n}") for n in range(1, 6)],
+        _raw("om_quiet", "quiet group") | {"chat_id": "oc_quiet"},
+        *[
+            _raw(f"om_private_{n}", f"private {n}")
+            | {"chat_id": "oc_direct", "chat_type": "p2p"}
+            for n in (1, 2)
+        ],
+    ]
+    refresher = _refresher(tmp_path, items=items, backend=backend, config=config)
+    preview = refresher.refresh(dry_run=True, run_id="preview")
+    result = refresher.refresh(dry_run=False, run_id="refresh")
+    assert preview.pulled_count == result.filtered_count == 8
+    assert preview.selected_count == result.selected_count == limit
+    assert preview.stats == result.stats
+    assert json.loads(backend.prompts[0])["samples"] == expected
 
 
 def test_reply_style_refresh_fails_without_replacing_old_profile_when_samples_are_low(

@@ -3,9 +3,11 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+from collections import deque
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import timedelta
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any, Protocol, cast
 
@@ -23,7 +25,7 @@ from .time_utils import shift_instant
 from .types import MessagePage, utc_now_iso
 
 
-class ReplyStyleFeishuClient(Protocol):
+class ReplyStyleFeishuClient(P2PScopeClient, Protocol):
     def search_owner_messages(
         self,
         *,
@@ -101,7 +103,9 @@ class ReplyStyleRefresher:
         refresh_cfg = self.config.reply_postprocess.owner_style.refresh
         generated_at = utc_now_iso()
         start = _minus_days(generated_at, refresh_cfg.lookback_days)
-        raws: list[dict[str, Any]] = []
+        pulled_count = 0
+        group_samples: list[deque[str]] = []
+        private_samples: list[deque[str]] = []
         sampled_activations: set[tuple[str, int]] = set()
         for activation in self.store.list_chat_policy_activations():
             chat_id = str(activation["chat_id"])
@@ -118,45 +122,37 @@ class ReplyStyleRefresher:
             )
             if group_raws is None:
                 continue
-            sampled_activations.add((chat_id, int(activation_id)))
-            raws.extend(group_raws)
+            pulled_count += len(group_raws)
+            if batch := self._filtered_samples(group_raws):
+                sampled_activations.add((chat_id, int(activation_id)))
+                group_samples.append(batch)
         p2p_scope_error: str | None = None
-        if dry_run:
-            allowed_chats: set[str]
-            try:
-                allowed_chats = list_non_bot_p2p_chats(
-                    cast(P2PScopeClient, self.feishu_client)
-                )
-            except Exception as exc:  # noqa: BLE001
-                allowed_chats = set()
-                p2p_scope_error = str(exc)
-            for chat_id in sorted(allowed_chats):
-                page = self.feishu_client.search_owner_messages(
-                    sender=self.config.owner.open_id,
-                    start=start,
-                    end=generated_at,
-                    chat_type="p2p",
-                    chat_id=chat_id,
-                )
-                raws.extend(
-                    row
-                    for row in page.items
-                    if row.get("chat_id", row.get("chatId")) == chat_id
-                )
-        else:
+        allowed_chats: set[str]
+        try:
+            allowed_chats = list_non_bot_p2p_chats(self.feishu_client)
+        except Exception as exc:  # noqa: BLE001
+            allowed_chats = set()
+            p2p_scope_error = str(exc) or type(exc).__name__
+        for chat_id in sorted(allowed_chats):
             page = self.feishu_client.search_owner_messages(
                 sender=self.config.owner.open_id,
                 start=start,
                 end=generated_at,
                 chat_type="p2p",
+                chat_id=chat_id,
             )
-            raws.extend(
+            private_raws = [
                 row
                 for row in page.items
-                if row.get("chat_type", row.get("chatType")) != "group"
-            )
-        samples = self._filtered_samples(raws)
-        selected = samples[: refresh_cfg.max_samples]
+                if row.get("chat_id", row.get("chatId")) == chat_id
+            ]
+            pulled_count += len(private_raws)
+            if batch := self._filtered_samples(private_raws):
+                private_samples.append(batch)
+        filtered_count = sum(map(len, group_samples)) + sum(map(len, private_samples))
+        selected = _round_robin_samples(
+            group_samples, private_samples, limit=refresh_cfg.max_samples
+        )
         profile_path = resolve_relative_path(
             self.config.reply_postprocess.owner_style.profile_path, self.base_dir
         )
@@ -166,8 +162,8 @@ class ReplyStyleRefresher:
         if dry_run:
             return ReplyStyleRefreshResult(
                 status="dry_run",
-                pulled_count=len(raws),
-                filtered_count=len(samples),
+                pulled_count=pulled_count,
+                filtered_count=filtered_count,
                 selected_count=len(selected),
                 profile_path=str(profile_path),
                 wrote_profile=False,
@@ -177,8 +173,8 @@ class ReplyStyleRefresher:
         if len(selected) < refresh_cfg.min_samples:
             return ReplyStyleRefreshResult(
                 status="failed",
-                pulled_count=len(raws),
-                filtered_count=len(samples),
+                pulled_count=pulled_count,
+                filtered_count=filtered_count,
                 selected_count=len(selected),
                 profile_path=str(profile_path),
                 wrote_profile=False,
@@ -192,8 +188,8 @@ class ReplyStyleRefresher:
         ):
             return ReplyStyleRefreshResult(
                 status="failed",
-                pulled_count=len(raws),
-                filtered_count=len(samples),
+                pulled_count=pulled_count,
+                filtered_count=filtered_count,
                 selected_count=len(selected),
                 profile_path=str(profile_path),
                 wrote_profile=False,
@@ -227,8 +223,8 @@ class ReplyStyleRefresher:
         ):
             return ReplyStyleRefreshResult(
                 status="failed",
-                pulled_count=len(raws),
-                filtered_count=len(samples),
+                pulled_count=pulled_count,
+                filtered_count=filtered_count,
                 selected_count=len(selected),
                 profile_path=str(profile_path),
                 wrote_profile=False,
@@ -242,8 +238,8 @@ class ReplyStyleRefresher:
             )
             return ReplyStyleRefreshResult(
                 status="failed",
-                pulled_count=len(raws),
-                filtered_count=len(samples),
+                pulled_count=pulled_count,
+                filtered_count=filtered_count,
                 selected_count=len(selected),
                 profile_path=str(profile_path),
                 wrote_profile=False,
@@ -259,8 +255,8 @@ class ReplyStyleRefresher:
         except ValidationError as exc:
             return ReplyStyleRefreshResult(
                 status="failed",
-                pulled_count=len(raws),
-                filtered_count=len(samples),
+                pulled_count=pulled_count,
+                filtered_count=filtered_count,
                 selected_count=len(selected),
                 profile_path=str(profile_path),
                 wrote_profile=False,
@@ -272,8 +268,8 @@ class ReplyStyleRefresher:
         if output.status != "ok" or not profile_markdown:
             return ReplyStyleRefreshResult(
                 status="failed",
-                pulled_count=len(raws),
-                filtered_count=len(samples),
+                pulled_count=pulled_count,
+                filtered_count=filtered_count,
                 selected_count=len(selected),
                 profile_path=str(profile_path),
                 wrote_profile=False,
@@ -285,8 +281,8 @@ class ReplyStyleRefresher:
         if profile_error is not None:
             return ReplyStyleRefreshResult(
                 status="failed",
-                pulled_count=len(raws),
-                filtered_count=len(samples),
+                pulled_count=pulled_count,
+                filtered_count=filtered_count,
                 selected_count=len(selected),
                 profile_path=str(profile_path),
                 wrote_profile=False,
@@ -297,8 +293,8 @@ class ReplyStyleRefresher:
         _atomic_write_text(profile_path, profile_markdown + "\n")
         return ReplyStyleRefreshResult(
             status="written",
-            pulled_count=len(raws),
-            filtered_count=len(samples),
+            pulled_count=pulled_count,
+            filtered_count=filtered_count,
             selected_count=len(selected),
             profile_path=str(profile_path),
             wrote_profile=True,
@@ -345,18 +341,39 @@ class ReplyStyleRefresher:
             for row in self.store.list_chat_policy_activations()
         )
 
-    def _filtered_samples(self, raws: list[dict[str, Any]]) -> list[str]:
-        samples: list[str] = []
+    def _filtered_samples(self, raws: list[dict[str, Any]]) -> deque[str]:
+        samples: deque[str] = deque()
         for raw in raws:
             try:
                 message = self.normalizer.normalize(raw)
             except ValueError:
+                continue
+            if message.sender_role != "owner_message" or message.is_deleted:
                 continue
             text = " ".join(message.text.split())
             if not _keep_sample(text):
                 continue
             samples.append(text)
         return samples
+
+
+def _round_robin_samples(
+    groups: list[deque[str]], private_chats: list[deque[str]], *, limit: int
+) -> list[str]:
+    # Alternate group and private queues so even a short first round can reach both.
+    active = deque(
+        chat
+        for pair in zip_longest(groups, private_chats)
+        for chat in pair
+        if chat is not None
+    )
+    selected: list[str] = []
+    while active and len(selected) < limit:
+        chat = active.popleft()
+        selected.append(chat.popleft())
+        if chat:
+            active.append(chat)
+    return selected
 
 
 def _keep_sample(text: str) -> bool:
