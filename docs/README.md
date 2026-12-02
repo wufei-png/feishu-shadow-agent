@@ -26,4 +26,5 @@
 - `specs/` 包含 MVP 基线和 Operator Console 设计；draft 和历史基线的实现状态需结合代码及当前架构边界核对。
 - `plans/` 保留分阶段实施方案、待办和验证背景。已完成的阶段计划是历史记录，不作为运行手册。
 - `operations/*acceptance*.md` 和[原生运行时架构审查](operations/native-runtime-architecture-review-2026-11-19.md)记录特定时间的验证与发现；运行状态可能变化。
+- [2026-12-02 项目审核清单](operations/project-audit-2026-12-02.md)记录只读查询、投递恢复、回复风格、控制台和依赖的修复与验证。
 - `ai_chats/` 保存早期讨论，供查阅设计背景。
