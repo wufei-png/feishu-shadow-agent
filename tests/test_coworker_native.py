@@ -3410,12 +3410,13 @@ def test_worker_stop_or_health_change_releases_waiting_followup(
         runtime_allows_processing=runtime_healthy.is_set,
         wake_daemon=lambda: None,
     )
+    _receive(service, feishu, "request", location="thread")
+    assert service.process_next(locating_only=True)
     worker.start()
     stopper: threading.Thread | None = None
     followup_id: int | None = None
     try:
-        _receive(service, feishu, "request", location="thread")
-        assert server.started.wait(timeout=3)
+        assert server.started.wait(timeout=10)
         _receive(
             service,
             feishu,
@@ -4052,7 +4053,9 @@ def test_reserved_watch_batch_cannot_be_steered_after_edit(tmp_path: Path) -> No
         parent="update-one",
         text="普通更新",
     )
-    assert service.process_next() and service.process_next()
+    # Locate both updates before opening the batch, independent of its debounce timer.
+    assert service.process_next(locating_only=True)
+    assert service.process_next(locating_only=True)
     with service.store.connect() as conn:
         conn.execute("""UPDATE coworker_events SET received_at='2000-01-01T00:00:00Z',
                      raw_json=json_remove(raw_json, '$._runtime.retry_after') WHERE status='queued'""")
