@@ -501,6 +501,30 @@ logging:
     assert not (tmp_path / "logs" / "agent.jsonl").exists()
 
 
+def test_dry_run_coworker_cannot_confirm_real_receipt(tmp_path: Path, capsys) -> None:
+    config = _write_config(tmp_path)
+    assert (
+        main(
+            [
+                "coworker",
+                "resolve-delivery",
+                "--config",
+                str(config),
+                "--mode",
+                "dry-run",
+                "--delivery-id",
+                "1",
+                "--sent-message-id",
+                "om_receipt",
+                "--daemon-stopped",
+            ]
+        )
+        == 2
+    )
+    assert "dry-run" in capsys.readouterr().err
+    assert set(tmp_path.iterdir()) == {config}
+
+
 def test_status_active_tasks_excludes_expired_watch_windows(
     tmp_path: Path, capsys
 ) -> None:

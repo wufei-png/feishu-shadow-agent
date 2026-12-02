@@ -477,66 +477,83 @@ class NativeDeliveryStore:
         self.store.initialize()
         with self.store.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute(
-                """SELECT d.*, e.app_id, e.chat_id, e.group_activation_id, e.received_at
-                   FROM coworker_native_deliveries d JOIN coworker_events e ON e.id = d.event_id
-                   WHERE d.id = ? AND d.status = 'sending' AND d.purpose IN ('topic', 'transfer')""",
-                (delivery_id,),
-            ).fetchone()
-            if row is None or sent_message_id == row["target_message_id"]:
-                raise ValueError("delivery does not have a valid topic receipt")
-            alias = conn.execute(
-                """SELECT topic_key FROM coworker_topic_aliases
-                   WHERE app_id = ? AND chat_id = ? AND alias = ?""",
-                (row["app_id"], row["chat_id"], thread_id),
-            ).fetchone()
-            topic_key = str(alias[0]) if alias else thread_id
-            if topic_key == "__group_main__":
-                raise ValueError("topic receipt resolves to the group main session")
-            conn.execute(
-                """INSERT OR IGNORE INTO coworker_topic_aliases(app_id, chat_id, alias, topic_key)
-                   VALUES (?, ?, ?, ?)""",
-                (row["app_id"], row["chat_id"], thread_id, topic_key),
+            self._finish_topic_locked(
+                conn,
+                delivery_id,
+                sent_message_id=sent_message_id,
+                thread_id=thread_id,
+                expected_status="sending",
             )
-            now = self.store.clock()
-            conn.execute(
-                """UPDATE coworker_native_deliveries SET status = 'sent', sent_message_id = ?,
-                   thread_id = ?, bound_topic_key = ?, error = NULL, updated_at = ? WHERE id = ?""",
-                (sent_message_id, thread_id, topic_key, now, delivery_id),
+
+    def _finish_topic_locked(
+        self,
+        conn: sqlite3.Connection,
+        delivery_id: int,
+        *,
+        sent_message_id: str,
+        thread_id: str,
+        expected_status: str,
+    ) -> None:
+        row = conn.execute(
+            """SELECT d.*, e.app_id, e.chat_id, e.group_activation_id, e.received_at
+               FROM coworker_native_deliveries d JOIN coworker_events e ON e.id = d.event_id
+               WHERE d.id = ? AND d.status = ? AND d.purpose IN ('topic', 'transfer')""",
+            (delivery_id, expected_status),
+        ).fetchone()
+        if row is None or sent_message_id == row["target_message_id"]:
+            raise ValueError("delivery does not have a valid topic receipt")
+        alias = conn.execute(
+            """SELECT topic_key FROM coworker_topic_aliases
+               WHERE app_id = ? AND chat_id = ? AND alias = ?""",
+            (row["app_id"], row["chat_id"], thread_id),
+        ).fetchone()
+        topic_key = str(alias[0]) if alias else thread_id
+        if topic_key == "__group_main__":
+            raise ValueError("topic receipt resolves to the group main session")
+        conn.execute(
+            """INSERT OR IGNORE INTO coworker_topic_aliases(app_id, chat_id, alias, topic_key)
+               VALUES (?, ?, ?, ?)""",
+            (row["app_id"], row["chat_id"], thread_id, topic_key),
+        )
+        now = self.store.clock()
+        conn.execute(
+            """UPDATE coworker_native_deliveries SET status = 'sent', sent_message_id = ?,
+               thread_id = ?, bound_topic_key = ?, error = NULL, updated_at = ? WHERE id = ?""",
+            (sent_message_id, thread_id, topic_key, now, delivery_id),
+        )
+        if row["purpose"] == "transfer":
+            if not row["bot_open_id"]:
+                raise ValueError("transfer bot identity is missing")
+            payload = {
+                "_internal": {
+                    "kind": "native_transfer",
+                    "delivery_id": delivery_id,
+                    "origin_event_id": row["event_id"],
+                    "source_message_id": row["source_message_id"],
+                    "reply_target": sent_message_id,
+                },
+                "bot_open_id": row["bot_open_id"],
+                "_runtime": {"agent_started": False, "retry_count": 0},
+            }
+            cursor = conn.execute(
+                """INSERT INTO coworker_events(app_id, message_id, chat_id, topic_key,
+                     group_activation_id, runtime, raw_json, status, received_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, 'native', ?, 'queued', ?, ?)""",
+                (
+                    row["app_id"],
+                    f"internal:transfer:{delivery_id}",
+                    row["chat_id"],
+                    topic_key,
+                    row["group_activation_id"],
+                    json.dumps(payload, ensure_ascii=False),
+                    row["received_at"],
+                    now,
+                ),
             )
-            if row["purpose"] == "transfer":
-                if not row["bot_open_id"]:
-                    raise ValueError("transfer bot identity is missing")
-                payload = {
-                    "_internal": {
-                        "kind": "native_transfer",
-                        "delivery_id": delivery_id,
-                        "origin_event_id": row["event_id"],
-                        "source_message_id": row["source_message_id"],
-                        "reply_target": sent_message_id,
-                    },
-                    "bot_open_id": row["bot_open_id"],
-                    "_runtime": {"agent_started": False, "retry_count": 0},
-                }
-                cursor = conn.execute(
-                    """INSERT INTO coworker_events(app_id, message_id, chat_id, topic_key,
-                         group_activation_id, runtime, raw_json, status, received_at, updated_at)
-                       VALUES (?, ?, ?, ?, ?, 'native', ?, 'queued', ?, ?)""",
-                    (
-                        row["app_id"],
-                        f"internal:transfer:{delivery_id}",
-                        row["chat_id"],
-                        topic_key,
-                        row["group_activation_id"],
-                        json.dumps(payload, ensure_ascii=False),
-                        row["received_at"],
-                        now,
-                    ),
-                )
-                conn.execute(
-                    "INSERT INTO coworker_native_transfers(event_id, delivery_id, source_event_id, reply_target) VALUES (?, ?, ?, ?)",
-                    (cursor.lastrowid, delivery_id, row["event_id"], sent_message_id),
-                )
+            conn.execute(
+                "INSERT INTO coworker_native_transfers(event_id, delivery_id, source_event_id, reply_target) VALUES (?, ?, ?, ?)",
+                (cursor.lastrowid, delivery_id, row["event_id"], sent_message_id),
+            )
 
     def recover_interrupted(self, *, app_id: str, chat_id: str | None = None) -> None:
         self.store.initialize()
@@ -580,55 +597,31 @@ class NativeDeliveryStore:
             ).fetchone()
             if row is None:
                 raise ValueError("delivery is not awaiting review")
-            if sent_message_id and (
-                sent_message_id == row["target_message_id"]
-                or (
-                    row["sent_message_id"] and row["sent_message_id"] != sent_message_id
+            if sent_message_id is None:
+                conn.execute(
+                    "UPDATE coworker_native_deliveries SET status = 'discarded', updated_at = ? WHERE id = ?",
+                    (self.store.clock(), delivery_id),
                 )
+                return
+            if sent_message_id == row["target_message_id"] or (
+                row["sent_message_id"] and row["sent_message_id"] != sent_message_id
             ):
                 raise ValueError("receipt does not match the recorded delivery")
-            topic = row["purpose"] in {"topic", "transfer"}
-            if sent_message_id and topic and not thread_id:
-                raise ValueError("a topic delivery also requires --thread-id")
-            if thread_id and not topic:
-                raise ValueError("this delivery did not open a topic")
-            if sent_message_id and topic:
-                conn.execute(
-                    """UPDATE coworker_native_deliveries SET status = 'sending', owner_pid = ?,
-                       owner_host = ?, updated_at = ? WHERE id = ?""",
-                    (
-                        os.getpid(),
-                        socket.gethostname(),
-                        self.store.clock(),
-                        delivery_id,
-                    ),
-                )
-            else:
-                cursor = conn.execute(
-                    """UPDATE coworker_native_deliveries SET status = ?, sent_message_id = ?,
-                       error = NULL, updated_at = ? WHERE id = ? AND status = 'needs_review'""",
-                    (
-                        "sent" if sent_message_id else "discarded",
-                        sent_message_id,
-                        self.store.clock(),
-                        delivery_id,
-                    ),
-                )
-                if cursor.rowcount != 1:
-                    raise ValueError("delivery is not awaiting review")
-        if sent_message_id and topic:
-            if thread_id is None:
-                raise ValueError("a topic delivery requires a thread ID")
-            try:
-                self.finish_topic(
-                    delivery_id, sent_message_id=sent_message_id, thread_id=thread_id
-                )
-            except Exception:
-                self.finish(
+            if row["purpose"] in {"topic", "transfer"}:
+                if not thread_id:
+                    raise ValueError("a topic delivery also requires --thread-id")
+                self._finish_topic_locked(
+                    conn,
                     delivery_id,
-                    status="needs_review",
                     sent_message_id=sent_message_id,
                     thread_id=thread_id,
-                    error="topic_receipt_could_not_be_bound",
+                    expected_status="needs_review",
                 )
-                raise
+                return
+            if thread_id:
+                raise ValueError("this delivery did not open a topic")
+            conn.execute(
+                """UPDATE coworker_native_deliveries SET status = 'sent', sent_message_id = ?,
+                   error = NULL, updated_at = ? WHERE id = ?""",
+                (sent_message_id, self.store.clock(), delivery_id),
+            )

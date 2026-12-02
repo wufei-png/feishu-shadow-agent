@@ -897,6 +897,12 @@ def _handle_coworker_discard(args: argparse.Namespace) -> int:
 
 
 def _handle_coworker_resolve_delivery(args: argparse.Namespace) -> int:
+    if args.mode == "dry-run" and args.sent_message_id is not None:
+        print(
+            "coworker error: dry-run deliveries cannot be marked as actually sent",
+            file=sys.stderr,
+        )
+        return 2
     _, store, _ = _load_runtime(args.config, mode=args.mode)
     try:
         NativeDeliveryStore(store).resolve_uncertain(

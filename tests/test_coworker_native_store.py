@@ -76,6 +76,83 @@ def test_reply_and_completed_event_are_committed_together(tmp_path: Path) -> Non
         assert tuple(row) == ("sent", "reply", delivery.idempotency_key)
 
 
+def test_discard_preserves_receipt_and_readback_error(tmp_path: Path) -> None:
+    store = SQLiteStore(tmp_path / "store.sqlite3")
+    native = NativeDeliveryStore(store)
+    event, session = _event(store, message="source", topic="topic")
+    native.queue_reply(
+        event_id=event,
+        session_id=session,
+        source_revision=1,
+        target_message_id="source",
+        text="answer",
+        purpose="topic",
+    )
+    delivery = native.claim(app_id="app", chat_id="chat")
+    assert delivery is not None
+    native.finish(
+        delivery.id,
+        status="needs_review",
+        sent_message_id="reply",
+        error="topic_readback_failed",
+    )
+
+    native.resolve_uncertain(delivery.id, sent_message_id=None, daemon_stopped=True)
+
+    with store.connect() as conn:
+        row = conn.execute(
+            "SELECT status, sent_message_id, error FROM coworker_native_deliveries WHERE id = ?",
+            (delivery.id,),
+        ).fetchone()
+        assert tuple(row) == ("discarded", "reply", "topic_readback_failed")
+        assert (
+            conn.execute("SELECT COUNT(*) FROM coworker_topic_aliases").fetchone()[0]
+            == 0
+        )
+        assert conn.execute("SELECT COUNT(*) FROM coworker_events").fetchone()[0] == 1
+
+
+def test_invalid_manual_topic_binding_leaves_recovery_retryable(tmp_path: Path) -> None:
+    store = SQLiteStore(tmp_path / "store.sqlite3")
+    native = NativeDeliveryStore(store)
+    event, session = _event(store, message="source", topic="main")
+    native.queue_reply(
+        event_id=event,
+        session_id=session,
+        source_revision=1,
+        target_message_id="source",
+        text="answer",
+        purpose="topic",
+    )
+    delivery = native.claim(app_id="app", chat_id="chat")
+    assert delivery is not None
+    native.finish(delivery.id, status="needs_review", error="receipt_missing")
+    with pytest.raises(ValueError, match="group main"):
+        native.resolve_uncertain(
+            delivery.id,
+            sent_message_id="wrong_receipt",
+            thread_id="__group_main__",
+            daemon_stopped=True,
+        )
+    with store.connect() as conn:
+        assert tuple(
+            conn.execute(
+                "SELECT status, sent_message_id, thread_id, error FROM coworker_native_deliveries WHERE id = ?",
+                (delivery.id,),
+            ).fetchone()
+        ) == ("needs_review", None, None, "receipt_missing")
+    native.resolve_uncertain(
+        delivery.id, sent_message_id="reply", thread_id="thread", daemon_stopped=True
+    )
+    with store.connect() as conn:
+        assert tuple(
+            conn.execute(
+                "SELECT status, sent_message_id, bound_topic_key FROM coworker_native_deliveries WHERE id = ?",
+                (delivery.id,),
+            ).fetchone()
+        ) == ("sent", "reply", "thread")
+
+
 def test_interrupted_send_needs_review_without_blocking_other_topics(
     tmp_path: Path,
 ) -> None:

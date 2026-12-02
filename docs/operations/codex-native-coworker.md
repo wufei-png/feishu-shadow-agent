@@ -106,7 +106,9 @@ uv run --locked python -m feishu_shadow_agent coworker resolve-delivery --config
 uv run --locked python -m feishu_shadow_agent coworker resolve-delivery --config config.yaml --delivery-id 1 --discard --daemon-stopped
 ```
 
-两个命令二选一。`--daemon-stopped` 是操作员声明；确认消息和话题 ID 属于该次发送后再记录。`coworker discard-event` 用于处置执行结果不明的入站事件。切换新旧运行时时，先处理对方运行时的排队、执行中和待核对工作；启动器发现冲突会拒绝启动，不会丢弃旧工作。
+两个命令二选一。`--daemon-stopped` 由操作员在停机后声明。确认消息和话题 ID 属于该次发送后再记录。开题回执、话题绑定和相应的后续工作在同一事务内提交，绑定失败后可修正输入再核对。`--discard` 结束本地恢复流程并保留已有回执和错误原因。预演库的待核对投递仅支持 `--discard`。
+
+`coworker discard-event` 用于处置执行结果不明的入站事件。切换新旧运行时时，先处理对方运行时的排队、执行中和待核对工作。启动器发现冲突时会保留旧工作并报告原因。
 
 发送前读取暂时失败时，项目在同一投递内有限重试。开题回执待核对时，相关话题消息保留排队。其他已能定位的话题和独立的私聊请求继续处理。切换到另一个 AI 同事群后，新进程只领取新群和 owner 私聊的工作。旧群的队列、待发结果和已批准的待发回复留在原库中。
 
