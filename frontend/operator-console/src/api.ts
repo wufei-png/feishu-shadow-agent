@@ -342,7 +342,7 @@ async function fetchApi<T>(path: string, token: string, init?: RequestInit): Pro
 function queryString(params: Record<string, unknown>): string {
   const search = new URLSearchParams();
   for (const [key, rawValue] of Object.entries(params)) {
-    if (rawValue === undefined || rawValue === null || rawValue === "" || rawValue === "all") {
+    if (rawValue === undefined || rawValue === null || rawValue === "") {
       continue;
     }
     const values = Array.isArray(rawValue) ? rawValue : [rawValue];

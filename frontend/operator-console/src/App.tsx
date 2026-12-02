@@ -171,7 +171,7 @@ function ConsoleShell() {
             ) : location.route === "health" ? (
               <HealthScreen token={token} selectedId={location.selectedId} />
             ) : location.route === "maintenance" ? (
-              <MaintenanceScreen token={token} />
+              <MaintenanceScreen token={token} runtimeMode={dashboard.data?.runtime_mode} />
             ) : (
               <FollowUpScreen route={location.route} />
             )}

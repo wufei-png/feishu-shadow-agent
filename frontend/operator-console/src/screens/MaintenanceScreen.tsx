@@ -17,11 +17,11 @@ import {
 } from "../components/Primitives";
 import { failedCommandResult } from "../commandResult";
 import { invalidateAfterMaintenanceCommand } from "../queryKeys";
-import type { CommandResult } from "../types";
+import type { CommandResult, DashboardSnapshot } from "../types";
 
 type MaintenanceGroup = "diagnostics" | "retention" | "replyStyle";
 
-export function MaintenanceScreen({ token }: { token: string }) {
+export function MaintenanceScreen({ token, runtimeMode }: { token: string; runtimeMode?: DashboardSnapshot["runtime_mode"] }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [reasons, setReasons] = useState<Record<MaintenanceGroup, string>>({ diagnostics: "", retention: "", replyStyle: "" });
@@ -147,14 +147,16 @@ export function MaintenanceScreen({ token }: { token: string }) {
             <RefreshCw aria-hidden="true" size={15} />
             {t("maintenance.previewRefresh")}
           </Button>
-          <ConfirmButton
-            confirmLabel={t("maintenance.confirmRefresh")}
-            disabled={replyStyle.isPending}
-            onConfirm={() => replyStyle.mutate(false)}
-            tone="warning"
-          >
-            {t("maintenance.refreshStyle")}
-          </ConfirmButton>
+          {runtimeMode === "production" && (
+            <ConfirmButton
+              confirmLabel={t("maintenance.confirmRefresh")}
+              disabled={replyStyle.isPending}
+              onConfirm={() => replyStyle.mutate(false)}
+              tone="warning"
+            >
+              {t("maintenance.refreshStyle")}
+            </ConfirmButton>
+          )}
         </div>
         <CommandResultPanel
           result={replyStyleResult}

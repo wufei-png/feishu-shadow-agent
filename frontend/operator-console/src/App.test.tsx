@@ -8,7 +8,10 @@ import { App } from "./App";
 import { getDashboard } from "./api";
 import { setConsoleLanguage } from "./i18n";
 
-vi.mock("./api", () => ({ getDashboard: vi.fn().mockResolvedValue({}) }));
+vi.mock("./api", () => ({
+  getDashboard: vi.fn().mockResolvedValue({}),
+  getDoctorTarget: vi.fn().mockResolvedValue({ open_id: "ou_owner", name: "Owner", can_send_test: false })
+}));
 vi.mock("./screens/DashboardScreen", () => ({
   DashboardScreen: ({ navigate }: { navigate: (route: "dispatch" | "tasks", selectedId?: string, view?: "attention" | "all") => void }) => (
     <>
@@ -43,6 +46,20 @@ afterEach(() => {
 });
 
 describe("dashboard attention navigation", () => {
+  it.each(["dry_run", "production"] as const)("offers the available style refresh actions in %s mode", async (mode) => {
+    vi.mocked(getDashboard).mockResolvedValueOnce({ runtime_mode: mode });
+    window.location.hash = "#maintenance";
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
+
+    expect(await screen.findByRole("button", { name: "预演刷新" })).toBeTruthy();
+    if (mode === "production") {
+      expect(await screen.findByRole("button", { name: "刷新风格" })).toBeTruthy();
+    } else {
+      expect(screen.queryByRole("button", { name: "刷新风格" })).toBeNull();
+    }
+  });
+
   it("identifies the isolated dry-run console", async () => {
     vi.mocked(getDashboard).mockResolvedValueOnce({ runtime_mode: "dry_run" });
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
